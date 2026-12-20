@@ -1,5 +1,5 @@
-name: Build JARVIS Android APK
-
+      - name: Build APK
+        run: gradle assembleDebug --stacktrace --info
 on:
   workflow_dispatch:
 
