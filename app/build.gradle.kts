@@ -1,0 +1,17 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.malikindustries.jarvis"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.malikindustries.jarvis"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "4.0"
+    }
+}
