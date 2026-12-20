@@ -26,5 +26,5 @@ android {
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.17.0")
+    implementation("androidx.core:core-ktx:1.17.0") implementation("com.alphacephei:vosk-android:0.3.47")
 }
