@@ -15,3 +15,7 @@ android {
         versionName = "4.0"
     }
 }
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.17.0")
+}
