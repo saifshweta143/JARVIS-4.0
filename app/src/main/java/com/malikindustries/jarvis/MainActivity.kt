@@ -37,6 +37,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+    val permissions = arrayOf(
+        android.Manifest.permission.RECORD_AUDIO
+    )
+    if (checkSelfPermission(permissions[0]) !=
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+    ) {
+        requestPermissions(permissions, 4001)
+    }
+        }
 
         tts = TextToSpeech(this, this)
 
@@ -115,6 +125,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         setContentView(root)
+        if (
+    checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+    android.content.pm.PackageManager.PERMISSION_GRANTED
+) {
+    androidx.core.content.ContextCompat.startForegroundService(
+        this,
+        android.content.Intent(this, WakeWordService::class.java)
+    )
+        }
 
         status.text = "SYSTEM ONLINE • CHECKING PERMISSIONS"
 
