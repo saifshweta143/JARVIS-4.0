@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognizerIntent
+import android.speech.RecognitionListener
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -32,30 +33,42 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var status: TextView
     private lateinit var output: TextView
     private lateinit var input: EditText
-    private lateinit var ownerCode: EditText
-    private lateinit var workerUrl: EditText
+    private lateinit var authPanel: LinearLayout
+    private lateinit var chatPanel: LinearLayout
+    private lateinit var manualCode: EditText
+    private lateinit var authInfo: TextView
     private lateinit var tts: TextToSpeech
 
     private var speech: SpeechRecognizer? = null
     private var ttsReady = false
     private var receiverRegistered = false
     private var voiceWakeCycle = false
+    private var permissionGranted = false
+    private var isAuthenticated = false
+    private var authStage = "TOKEN"
+    private var voiceAttempts = 0
+    private var authCode = StringBuilder()
+    private var ownerCodeValue = ""
 
     private val executor = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
 
     companion object {
         private const val PERMISSION_REQUEST = 101
+        private const val WORKER_URL =
+            "https://malik-industries-jarvis-4.sm7297875.workers.dev"
     }
 
     private val wakeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == WakeWordService.ACTION_WAKE_WORD) {
+            if (intent?.action == WakeWordService.ACTION_WAKE_WORD &&
+                isAuthenticated
+            ) {
                 voiceWakeCycle = true
                 status.text = "HEY JARVIS DETECTED"
 
                 handler.postDelayed({
-                    if (!isFinishing && voiceWakeCycle) {
+                    if (!isFinishing && voiceWakeCycle && isAuthenticated) {
                         startListening()
                     }
                 }, 700)
@@ -88,8 +101,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         status = label("SYSTEM INITIALISING...", 14f, Color.GREEN)
         root.addView(status)
-        
-        // JARVIS 3D HOLOGRAM PANEL
+
+        // EXISTING HOLOGRAM
         val hologram = HologramView(this)
 
         root.addView(
@@ -138,50 +151,89 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             hologram.resetView()
         }
 
-
-        workerUrl = EditText(this).apply {
-            hint = "Cloudflare Worker URL"
-            setSingleLine(true)
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
+        // STARTUP AUTHENTICATION PANEL
+        authPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
-        root.addView(workerUrl)
 
-        ownerCode = EditText(this).apply {
-            hint = "Owner access code"
+        authInfo = label(
+            "OWNER AUTHENTICATION REQUIRED",
+            17f,
+            Color.CYAN
+        )
+        authPanel.addView(authInfo)
+
+        authPanel.addView(
+            label(
+                "Speak one character at a time. " +
+                    "Use Capital A or Small a for case-sensitive letters. " +
+                    "Say Submit when finished.",
+                14f,
+                Color.WHITE
+            )
+        )
+
+        manualCode = EditText(this).apply {
+            hint = "Manual owner access code"
             inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
+            visibility = android.view.View.GONE
         }
-        root.addView(ownerCode)
+        authPanel.addView(manualCode)
+
+        val manualSubmit = Button(this).apply {
+            text = "VERIFY MANUALLY"
+            visibility = android.view.View.GONE
+        }
+        authPanel.addView(manualSubmit)
+
+        manualSubmit.setOnClickListener {
+            val code = manualCode.text.toString()
+            if (code.isNotBlank()) {
+                verifyAccessCode(code, "manual")
+            } else {
+                authInfo.text = "PLEASE ENTER YOUR ACCESS CODE"
+            }
+        }
+
+        root.addView(authPanel)
+
+        // NORMAL CHAT PANEL - LOCKED UNTIL AUTHENTICATED
+        chatPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = android.view.View.GONE
+        }
 
         output = label(
             "Good day, Sir. JARVIS is ready.",
             17f,
             Color.WHITE
         )
-        root.addView(output)
+        chatPanel.addView(output)
 
         input = EditText(this).apply {
             hint = "Talk to JARVIS..."
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
         }
-        root.addView(input)
+        chatPanel.addView(input)
 
         val send = Button(this).apply {
             text = "SEND MESSAGE"
         }
-        root.addView(send)
+        chatPanel.addView(send)
 
         val mic = Button(this).apply {
             text = "🎙 ACTIVATE VOICE"
         }
-        root.addView(mic)
+        chatPanel.addView(mic)
 
         send.setOnClickListener {
+            if (!isAuthenticated) return@setOnClickListener
+
             val message = input.text.toString().trim()
             if (message.isNotEmpty()) {
                 askJarvis(message)
@@ -189,9 +241,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         mic.setOnClickListener {
-            voiceWakeCycle = false
-            startListening()
+            if (isAuthenticated) {
+                voiceWakeCycle = false
+                startListening()
+            }
         }
+
+        root.addView(chatPanel)
 
         setContentView(root)
 
@@ -210,11 +266,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         receiverRegistered = true
 
-        status.text = "SYSTEM ONLINE • CHECKING PERMISSIONS"
-        checkWakePermissions()
+        checkAuthenticationPermissions()
     }
 
-    private fun checkWakePermissions() {
+    // PERMISSIONS BEFORE AUTHENTICATION
+    private fun checkAuthenticationPermissions() {
         val needed = mutableListOf<String>()
 
         if (ActivityCompat.checkSelfPermission(
@@ -235,7 +291,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         if (needed.isEmpty()) {
-            startWakeService()
+            permissionGranted = true
+            if (ttsReady) beginAuthentication()
         } else {
             ActivityCompat.requestPermissions(
                 this,
@@ -243,67 +300,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 PERMISSION_REQUEST
             )
         }
-    }
-
-    private fun startWakeService() {
-        if (ActivityCompat.checkSelfPermission(
-                this,
-                Manifest.permission.RECORD_AUDIO
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            status.text = "MICROPHONE PERMISSION REQUIRED"
-            return
-        }
-
-        try {
-            val serviceIntent = Intent(
-                this,
-                WakeWordService::class.java
-            )
-
-            ContextCompat.startForegroundService(
-                this,
-                serviceIntent
-            )
-
-            status.text = "JARVIS VOICE SERVICE STARTING"
-
-        } catch (e: Exception) {
-            status.text = "SERVICE ERROR: ${e.message}"
-        }
-    }
-
-    private fun rearmWakeService() {
-        try {
-            val serviceIntent = Intent(
-                this,
-                WakeWordService::class.java
-            ).apply {
-                action = WakeWordService.ACTION_REARM
-            }
-
-            startService(serviceIntent)
-
-            status.text = "JARVIS LISTENING FOR WAKE WORD"
-
-        } catch (e: Exception) {
-            status.text = "WAKE SERVICE ERROR: ${e.message}"
-        }
-    }
-
-    private fun finishVoiceCycle() {
-        if (!voiceWakeCycle) return
-
-        voiceWakeCycle = false
-
-        speech?.destroy()
-        speech = null
-
-        handler.postDelayed({
-            if (!isFinishing) {
-                rearmWakeService()
-            }
-        }, 900)
     }
 
     override fun onRequestPermissionsResult(
@@ -323,113 +319,48 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     Manifest.permission.RECORD_AUDIO
                 ) == PackageManager.PERMISSION_GRANTED
             ) {
-                startWakeService()
+                permissionGranted = true
+                if (ttsReady) beginAuthentication()
             } else {
                 status.text = "MICROPHONE PERMISSION DENIED"
+                authInfo.text = "MICROPHONE ACCESS IS REQUIRED"
             }
         }
     }
 
-    private fun askJarvis(message: String) {
-        val endpoint = workerUrl.text.toString()
-            .trim()
-            .trimEnd('/')
+    // STARTUP GREETING
+    private fun beginAuthentication() {
+        if (isAuthenticated || !permissionGranted || !ttsReady) return
 
-        val code = ownerCode.text.toString()
+        status.text = "OWNER VERIFICATION REQUIRED"
+        authInfo.text = "VOICE ACCESS CODE REQUIRED"
 
-        if (!endpoint.startsWith("https://") || code.isBlank()) {
-            output.text = "Please enter your Worker URL and owner code."
-            finishVoiceCycle()
-            return
-        }
-
-        status.text = "CONNECTING TO AI BRAIN..."
-
-        executor.execute {
-            try {
-                val connection = URL("$endpoint/api/chat")
-                    .openConnection() as HttpURLConnection
-
-                connection.requestMethod = "POST"
-                connection.connectTimeout = 20000
-                connection.readTimeout = 60000
-                connection.doOutput = true
-
-                connection.setRequestProperty(
-                    "Content-Type",
-                    "application/json"
-                )
-
-                connection.setRequestProperty(
-                    "X-Jarvis-Access-Code",
-                    code
-                )
-
-                val body = JSONObject()
-                    .put("message", message)
-                    .toString()
-
-                connection.outputStream.use {
-                    it.write(body.toByteArray(Charsets.UTF_8))
-                }
-
-                val responseCode = connection.responseCode
-
-                val stream =
-                    if (responseCode in 200..299) {
-                        connection.inputStream
-                    } else {
-                        connection.errorStream
-                    }
-
-                val response = stream.bufferedReader()
-                    .use { it.readText() }
-
-                connection.disconnect()
-
-                val json = JSONObject(response)
-
-                val reply = json.optString(
-                    "reply",
-                    json.optString("response", "")
-                )
-
-                runOnUiThread {
-                    if (reply.isNotBlank()) {
-                        output.text = reply
-                        status.text = "JARVIS ONLINE"
-                        speak(reply)
-                    } else {
-                        output.text = "AI response: $response"
-                        status.text = "NO RESPONSE"
-                        finishVoiceCycle()
-                    }
-                }
-
-            } catch (e: Exception) {
-                runOnUiThread {
-                    output.text = "Connection error: ${e.message}"
-                    status.text = "CONNECTION FAILED"
-                    finishVoiceCycle()
-                }
-            }
-        }
+        authStage = "TOKEN"
+        authCode.clear()
+        speakAuth(
+            "Good day, Sir. Please speak your access code. " +
+                "Say each character separately. " +
+                "Say submit when finished."
+        )
     }
 
-    private fun startListening() {
+    private fun speakAuth(message: String) {
+        if (!ttsReady) return
+
+        tts.speak(
+            message,
+            TextToSpeech.QUEUE_FLUSH,
+            null,
+            "AUTH_PROMPT"
+        )
+    }
+
+    // ONE CHARACTER AT A TIME
+    private fun startAuthListening() {
+        if (isAuthenticated || !permissionGranted) return
+
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            output.text = "Speech recognition is unavailable."
-            finishVoiceCycle()
-            return
-        }
-
-        if (ActivityCompat.checkSelfPermission(
-                this,
-                Manifest.permission.RECORD_AUDIO
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            checkWakePermissions()
-            finishVoiceCycle()
+            authInfo.text = "SPEECH RECOGNITION UNAVAILABLE"
             return
         }
 
@@ -437,10 +368,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         speech = SpeechRecognizer.createSpeechRecognizer(this)
 
         speech?.setRecognitionListener(
-            object : android.speech.RecognitionListener {
+            object : RecognitionListener {
 
                 override fun onReadyForSpeech(params: Bundle?) {
-                    status.text = "LISTENING FOR YOUR COMMAND..."
+                    status.text = "LISTENING FOR ACCESS CODE"
                 }
 
                 override fun onResults(results: Bundle?) {
@@ -452,17 +383,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     speech = null
 
                     if (!words.isNullOrBlank()) {
-                        input.setText(words)
-                        askJarvis(words)
+                        handleAuthSpeech(words)
                     } else {
-                        output.text = "I didn't catch that. Please try again."
-                        finishVoiceCycle()
+                        speakAuth("I did not catch that. Please repeat.")
                     }
                 }
 
                 override fun onError(error: Int) {
-                    status.text = "VOICE INPUT ERROR: $error"
-                    finishVoiceCycle()
+                    speech?.destroy()
+                    speech = null
+                    if (!isAuthenticated) {
+                        speakAuth("Please repeat that character.")
+                    }
                 }
 
                 override fun onBeginningOfSpeech() {}
@@ -483,11 +415,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             )
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE,
-                "hi-IN"
+                "en-IN"
             )
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE,
-                "hi-IN"
+                "en-IN"
             )
             putExtra(
                 RecognizerIntent.EXTRA_PARTIAL_RESULTS,
@@ -498,71 +430,239 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         speech?.startListening(intent)
     }
 
-    private fun speak(message: String) {
-        val clean = message.replace(Regex("[*_#`]"), "")
+    private fun handleAuthSpeech(raw: String) {
+        val spoken = raw.trim().lowercase(Locale.ROOT)
 
-        if (!ttsReady) {
-            finishVoiceCycle()
+        if (authStage == "CONFIRM") {
+            when {
+                spoken.contains("confirm") ||
+                    spoken == "yes" ||
+                    spoken == "verify" -> {
+                    verifyAccessCode(authCode.toString(), "voice")
+                }
+
+                spoken.contains("restart") ||
+                    spoken.contains("again") ||
+                    spoken == "no" -> {
+                    authCode.clear()
+                    authStage = "TOKEN"
+                    speakAuth(
+                        "Starting again. Please speak the first character."
+                    )
+                }
+
+                else -> {
+                    speakAuth(
+                        "Please say confirm to verify, or restart to start again."
+                    )
+                }
+            }
             return
         }
 
-        tts.speak(
-            clean,
-            TextToSpeech.QUEUE_FLUSH,
-            null,
-            "JARVIS_REPLY"
+        if (spoken == "submit" ||
+            spoken == "done" ||
+            spoken == "finish" ||
+            spoken == "finished"
+        ) {
+            if (authCode.isEmpty()) {
+                speakAuth("No characters captured. Please start again.")
+                return
+            }
+
+            authStage = "CONFIRM"
+            authInfo.text =
+                "CAPTURED ${authCode.length} CHARACTERS. CODE HIDDEN."
+
+            speakAuth(
+                "I have captured ${authCode.length} characters. " +
+                    "Your code is hidden. Say confirm to verify, " +
+                    "or restart to enter it again."
+            )
+            return
+        }
+
+        val token = normalizeToken(spoken)
+
+        if (token == null) {
+            speakAuth(
+                "Character unclear. Say one character clearly. " +
+                    "For example, capital A, small a, or at."
+            )
+            return
+        }
+
+        authCode.append(token)
+
+        authInfo.text =
+            "CAPTURED ${authCode.length} CHARACTERS. CODE HIDDEN."
+
+        speakAuth(
+            "Captured. Speak the next character, " +
+                "or say submit when finished."
         )
     }
 
-    override fun onInit(result: Int) {
-        if (result == TextToSpeech.SUCCESS) {
-            ttsReady = true
-            tts.language = Locale("en", "IN")
-            tts.setSpeechRate(0.92f)
+    // TOKEN CONVERSION
+    private fun normalizeToken(value: String): String? {
+        val s = value.trim().lowercase(Locale.ROOT)
+            .replace(Regex("[.,!?]"), "")
+            .replace(Regex("\\s+"), " ")
 
-            tts.setOnUtteranceProgressListener(
-                object : UtteranceProgressListener() {
+        val symbols = mapOf(
+            "at" to "@",
+            "at sign" to "@",
+            "hash" to "#",
+            "hashtag" to "#",
+            "pound" to "#",
+            "dollar" to "$",
+            "dollar sign" to "$",
+            "underscore" to "_",
+            "under score" to "_",
+            "hyphen" to "-",
+            "dash" to "-",
+            "minus" to "-",
+            "dot" to ".",
+            "period" to ".",
+            "full stop" to ".",
+            "plus" to "+",
+            "plus sign" to "+",
+            "star" to "*",
+            "asterisk" to "*",
+            "exclamation" to "!",
+            "exclamation mark" to "!",
+            "question mark" to "?",
+            "percent" to "%",
+            "ampersand" to "&",
+            "and sign" to "&"
+        )
 
-                    override fun onStart(utteranceId: String?) {
-                    }
+        symbols[s]?.let { return it }
 
-                    override fun onDone(utteranceId: String?) {
-                        if (utteranceId == "JARVIS_REPLY") {
-                            runOnUiThread {
-                                finishVoiceCycle()
-                            }
-                        }
-                    }
+        val digits = mapOf(
+            "zero" to "0",
+            "oh" to "0",
+            "one" to "1",
+            "two" to "2",
+            "three" to "3",
+            "four" to "4",
+            "five" to "5",
+            "six" to "6",
+            "seven" to "7",
+            "eight" to "8",
+            "nine" to "9"
+        )
 
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) {
-                        runOnUiThread {
-                            finishVoiceCycle()
-                        }
-                    }
-                }
-            )
-        } else {
-            ttsReady = false
+        digits[s]?.let { return it }
+
+        val capital = Regex("^(capital|uppercase) ([a-z])$")
+            .matchEntire(s)
+
+        if (capital != null) {
+            return capital.groupValues[2].uppercase(Locale.ROOT)
         }
+
+        val small = Regex("^(small|lowercase) ([a-z])$")
+            .matchEntire(s)
+
+        if (small != null) {
+            return small.groupValues[2]
+        }
+
+        if (s.length == 1 && s[0].isLetterOrDigit()) {
+            return s
+        }
+
+        return null
     }
 
-    override fun onDestroy() {
-        handler.removeCallbacksAndMessages(null)
+    // SERVER-SIDE VERIFICATION
+    private fun verifyAccessCode(code: String, mode: String) {
+        if (code.isBlank()) return
 
-        if (receiverRegistered) {
-            unregisterReceiver(wakeReceiver)
-            receiverRegistered = false
-        }
+        status.text = "VERIFYING OWNER ACCESS..."
+        authInfo.text = "SECURE VERIFICATION IN PROGRESS"
 
         speech?.destroy()
         speech = null
 
-        tts.stop()
-        tts.shutdown()
+        executor.execute {
+            var responseCode = 0
+            var response = ""
 
-        executor.shutdown()
+            try {
+                val connection = URL(
+                    "$WORKER_URL/api/verify"
+                ).openConnection() as HttpURLConnection
 
-        super.onDestroy()
-    }
-}
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 15000
+                connection.readTimeout = 20000
+                connection.doOutput = true
+
+                connection.setRequestProperty(
+                    "Content-Type",
+                    "application/json"
+                )
+
+                val body = JSONObject()
+                    .put("code", code)
+                    .put("mode", mode)
+                    .toString()
+
+                connection.outputStream.use {
+                    it.write(body.toByteArray(Charsets.UTF_8))
+                }
+
+                responseCode = connection.responseCode
+
+                val stream =
+                    if (responseCode in 200..299) {
+                        connection.inputStream
+                    } else {
+                        connection.errorStream
+                    }
+
+                response = stream?.bufferedReader()
+                    ?.use { it.readText() } ?: ""
+
+                connection.disconnect()
+
+                val json = JSONObject(response)
+
+                val verified =
+                    responseCode in 200..299 &&
+                    (
+                        json.optBoolean("authenticated", false) ||
+                        json.optBoolean("success", false) ||
+                        json.optBoolean("ok", false)
+                    )
+
+                runOnUiThread {
+                    if (verified) {
+                        ownerCodeValue = code
+                        isAuthenticated = true
+                        authPanel.visibility =
+                            android.view.View.GONE
+                        chatPanel.visibility =
+                            android.view.View.VISIBLE
+
+                        status.text = "ACCESS GRANTED"
+                        output.text =
+                            "Good day, Sir. All systems are ready."
+
+                        speak(
+                            "Access granted. Good day, Sir. " +
+                                "JARVIS is now online."
+                        )
+
+                        startWakeService()
+                    } else {
+                        if (mode == "voice") {
+                            voiceAttempts++
+
+                            authCode.clear()
+                            authStage = "TOKEN"
+
+                            if (voiceAttempts >= 3 ||
+                                json
