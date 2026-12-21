@@ -2,17 +2,23 @@ package com.malikindustries.jarvis
 
 import android.Manifest
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.widget.*
-import android.graphics.Color
 import android.text.InputType
+import android.widget.*
 import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -30,9 +36,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private var speech: SpeechRecognizer? = null
     private val executor = Executors.newSingleThreadExecutor()
+    private val handler = Handler(Looper.getMainLooper())
+    private var receiverRegistered = false
 
     companion object {
         private const val PERMISSION_REQUEST = 101
+    }
+
+    private val wakeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == WakeWordService.ACTION_WAKE_WORD) {
+                status.text = "JARVIS ACTIVATED • SPEAK NOW"
+                handler.postDelayed({
+                    startListening()
+                }, 700)
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -115,18 +134,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         setContentView(root)
-        if (
-    checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
-    android.content.pm.PackageManager.PERMISSION_GRANTED
-) {
-    androidx.core.content.ContextCompat.startForegroundService(
-        this,
-        android.content.Intent(this, WakeWordService::class.java)
-    )
-        }
+
+        val filter = IntentFilter(WakeWordService.ACTION_WAKE_WORD)
+        ContextCompat.registerReceiver(
+            this,
+            wakeReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        receiverRegistered = true
 
         status.text = "SYSTEM ONLINE • CHECKING PERMISSIONS"
-
         checkWakePermissions()
     }
 
@@ -183,7 +201,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 startService(serviceIntent)
             }
 
-            status.text = "JARVIS VOICE SERVICE ACTIVE"
+            status.text = "JARVIS VOICE SERVICE STARTED"
 
         } catch (e: Exception) {
             status.text = "SERVICE ERROR: ${e.message}"
@@ -256,8 +274,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     it.write(body.toByteArray(Charsets.UTF_8))
                 }
 
+                val responseCode = connection.responseCode
                 val stream =
-                    if (connection.responseCode in 200..299)
+                    if (responseCode in 200..299)
                         connection.inputStream
                     else
                         connection.errorStream
@@ -272,6 +291,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     json.optString("response", "")
                 )
 
+                connection.disconnect()
+
                 runOnUiThread {
                     if (reply.isNotBlank()) {
                         output.text = reply
@@ -282,8 +303,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         status.text = "RESPONSE RECEIVED"
                     }
                 }
-
-                connection.disconnect()
 
             } catch (e: Exception) {
                 runOnUiThread {
@@ -310,7 +329,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         speech?.destroy()
-
         speech = SpeechRecognizer.createSpeechRecognizer(this)
 
         speech?.setRecognitionListener(
@@ -384,6 +402,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        if (receiverRegistered) {
+            unregisterReceiver(wakeReceiver)
+            receiverRegistered = false
+        }
+
+        handler.removeCallbacksAndMessages(null)
         speech?.destroy()
         tts.stop()
         tts.shutdown()
