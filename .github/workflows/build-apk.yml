@@ -35,6 +35,8 @@ jobs:
           unzip -q /tmp/vosk-model.zip -d /tmp/vosk-model
           mv /tmp/vosk-model/vosk-model-small-en-us-0.15 \
             app/src/main/assets/model-en-us
+                    # Generate required Vosk model UUID
+          printf '%s\n' "$(cat /proc/sys/kernel/random/uuid)" > app/src/main/assets/model-en-us/uuid
 
       - name: Build APK
         run: gradle :app:assembleDebug --stacktrace --info
