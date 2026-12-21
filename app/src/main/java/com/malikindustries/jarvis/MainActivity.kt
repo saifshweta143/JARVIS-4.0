@@ -1,3 +1,4 @@
+
 package com.malikindustries.jarvis
 
 import android.Manifest
@@ -15,6 +16,7 @@ import android.os.Looper
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.text.InputType
 import android.widget.*
 import androidx.core.app.ActivityCompat
@@ -37,7 +39,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var speech: SpeechRecognizer? = null
     private val executor = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
+
     private var receiverRegistered = false
+    private var ttsReady = false
 
     companion object {
         private const val PERMISSION_REQUEST = 101
@@ -47,6 +51,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == WakeWordService.ACTION_WAKE_WORD) {
                 status.text = "JARVIS ACTIVATED • SPEAK NOW"
+
                 handler.postDelayed({
                     startListening()
                 }, 700)
@@ -58,6 +63,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
 
         tts = TextToSpeech(this, this)
+
+        tts.setOnUtteranceProgressListener(
+            object : UtteranceProgressListener() {
+
+                override fun onStart(utteranceId: String?) {
+                }
+
+                override fun onDone(utteranceId: String?) {
+                    runOnUiThread {
+                        rearmWakeWord()
+                    }
+                }
+
+                override fun onError(utteranceId: String?) {
+                    runOnUiThread {
+                        rearmWakeWord()
+                    }
+                }
+            }
+        )
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -136,12 +161,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setContentView(root)
 
         val filter = IntentFilter(WakeWordService.ACTION_WAKE_WORD)
+
         ContextCompat.registerReceiver(
             this,
             wakeReceiver,
             filter,
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+
         receiverRegistered = true
 
         status.text = "SYSTEM ONLINE • CHECKING PERMISSIONS"
@@ -208,6 +235,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun rearmWakeWord() {
+        if (isFinishing || isDestroyed) return
+
+        try {
+            speech?.cancel()
+            speech?.destroy()
+            speech = null
+
+            val intent = Intent(
+                this,
+                WakeWordService::class.java
+            ).apply {
+                action = WakeWordService.ACTION_REARM
+            }
+
+            startService(intent)
+
+            status.text = "JARVIS READY • SAY HEY JARVIS"
+
+        } catch (e: Exception) {
+            status.text = "WAKE SERVICE ERROR: ${e.message}"
+        }
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
@@ -241,6 +292,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         if (!endpoint.startsWith("https://") || code.isBlank()) {
             output.text = "Please enter your Worker URL and owner code."
+            rearmWakeWord()
             return
         }
 
@@ -275,6 +327,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
 
                 val responseCode = connection.responseCode
+
                 val stream =
                     if (responseCode in 200..299)
                         connection.inputStream
@@ -284,6 +337,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val response = stream.bufferedReader()
                     .use { it.readText() }
 
+                connection.disconnect()
+
                 val json = JSONObject(response)
 
                 val reply = json.optString(
@@ -291,16 +346,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     json.optString("response", "")
                 )
 
-                connection.disconnect()
-
                 runOnUiThread {
                     if (reply.isNotBlank()) {
                         output.text = reply
+                        status.text = "JARVIS RESPONDING..."
                         speak(reply)
-                        status.text = "JARVIS ONLINE"
                     } else {
                         output.text = "AI response: $response"
-                        status.text = "RESPONSE RECEIVED"
+                        rearmWakeWord()
                     }
                 }
 
@@ -308,6 +361,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 runOnUiThread {
                     output.text = "Connection error: ${e.message}"
                     status.text = "CONNECTION FAILED"
+                    rearmWakeWord()
                 }
             }
         }
@@ -316,6 +370,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun startListening() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             output.text = "Speech recognition is unavailable."
+            rearmWakeWord()
             return
         }
 
@@ -346,11 +401,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     if (!words.isNullOrBlank()) {
                         input.setText(words)
                         askJarvis(words)
+                    } else {
+                        rearmWakeWord()
                     }
                 }
 
                 override fun onError(error: Int) {
                     status.text = "VOICE INPUT ERROR: $error"
+                    rearmWakeWord()
                 }
 
                 override fun onBeginningOfSpeech() {}
@@ -386,16 +444,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun speak(message: String) {
         val clean = message.replace(Regex("[*_#`]"), "")
 
-        tts.speak(
+        if (!ttsReady) {
+            rearmWakeWord()
+            return
+        }
+
+        val result = tts.speak(
             clean,
             TextToSpeech.QUEUE_FLUSH,
             null,
             "JARVIS_REPLY"
         )
+
+        if (result == TextToSpeech.ERROR) {
+            rearmWakeWord()
+        }
     }
 
     override fun onInit(result: Int) {
         if (result == TextToSpeech.SUCCESS) {
+            ttsReady = true
             tts.language = Locale("en", "IN")
             tts.setSpeechRate(0.92f)
         }
@@ -408,10 +476,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         handler.removeCallbacksAndMessages(null)
+
         speech?.destroy()
         tts.stop()
         tts.shutdown()
         executor.shutdown()
+
         super.onDestroy()
     }
 }
