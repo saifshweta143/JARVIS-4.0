@@ -1,3 +1,4 @@
+
 name: Build JARVIS Android APK
 
 on:
@@ -25,7 +26,7 @@ jobs:
         with:
           gradle-version: '8.13'
 
-      - name: Download Vosk English Model
+      - name: Download Vosk Model
         run: |
           mkdir -p app/src/main/assets
           curl -L --fail --retry 3 \
@@ -35,11 +36,11 @@ jobs:
           unzip -q /tmp/vosk-model.zip -d /tmp/vosk-model
           mv /tmp/vosk-model/vosk-model-small-en-us-0.15 \
             app/src/main/assets/model-en-us
-                    # Generate required Vosk model UUID
-          printf '%s\n' "$(cat /proc/sys/kernel/random/uuid)" > app/src/main/assets/model-en-us/uuid
+          printf '%s\n' "$(cat /proc/sys/kernel/random/uuid)" \
+            > app/src/main/assets/model-en-us/uuid
 
       - name: Build APK
-        run: gradle :app:assembleDebug --stacktrace --info
+        run: gradle :app:assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
