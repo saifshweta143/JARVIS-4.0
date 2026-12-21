@@ -576,10 +576,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         return null
     }
 
-    // SERVER-SIDE VERIFICATION
+        // SERVER-SIDE VERIFICATION
     private fun verifyAccessCode(code: String, mode: String) {
-        if (code.isBlank()) return
+        if (code.isBlank() || authStage == "VERIFYING") return
 
+        authStage = "VERIFYING"
         status.text = "VERIFYING OWNER ACCESS..."
         authInfo.text = "SECURE VERIFICATION IN PROGRESS"
 
@@ -629,19 +630,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 connection.disconnect()
 
                 val json = JSONObject(response)
-
                 val verified =
                     responseCode in 200..299 &&
-                    (
-                        json.optBoolean("authenticated", false) ||
-                        json.optBoolean("success", false) ||
-                        json.optBoolean("ok", false)
-                    )
+                    json.optBoolean("ok", false)
+
+                val fallback =
+                    json.optBoolean("voiceFallback", false)
 
                 runOnUiThread {
                     if (verified) {
                         ownerCodeValue = code
                         isAuthenticated = true
+                        authStage = "AUTHENTICATED"
+
                         authPanel.visibility =
                             android.view.View.GONE
                         chatPanel.visibility =
@@ -657,12 +658,413 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         )
 
                         startWakeService()
+
                     } else {
                         if (mode == "voice") {
                             voiceAttempts++
-
                             authCode.clear()
                             authStage = "TOKEN"
 
-                            if (voiceAttempts >= 3 ||
-                                json
+                            if (fallback || voiceAttempts >= 3) {
+                                showManualFallback()
+                            } else {
+                                status.text = "ACCESS DENIED"
+                                authInfo.text =
+                                    "VOICE ATTEMPT $voiceAttempts OF 3 FAILED"
+
+                                speakAuth(
+                                    "Access denied, Sir. " +
+                                        "Please try again. " +
+                                        "Speak the next character."
+                                )
+                            }
+
+                        } else {
+                            authStage = "MANUAL"
+
+                            status.text = "ACCESS DENIED"
+
+                            if (responseCode == 429) {
+                                authInfo.text =
+                                    "TOO MANY ATTEMPTS. TRY AFTER 15 MINUTES."
+
+                                speak(
+                                    "Access denied, Sir. " +
+                                        "Too many attempts. " +
+                                        "Please try again after fifteen minutes."
+                                )
+                            } else {
+                                authInfo.text =
+                                    "ACCESS DENIED. PLEASE TRY AGAIN."
+
+                                manualCode.text.clear()
+
+                                speak(
+                                    "Access denied, Sir. " +
+                                        "Please enter your access code again."
+                                )
+                            }
+                        }
+                    }
+                }
+
+            } catch (e: Exception) {
+                runOnUiThread {
+                    authStage = if (mode == "voice") "TOKEN" else "MANUAL"
+                    status.text = "VERIFICATION CONNECTION ERROR"
+                    authInfo.text =
+                        "SERVER CONNECTION FAILED. PLEASE RETRY."
+
+                    if (mode == "voice") {
+                        speakAuth(
+                            "Connection error. " +
+                                "Please repeat your access code."
+                        )
+                    } else {
+                        speak(
+                            "Connection error, Sir. " +
+                                "Please try again."
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // MANUAL FALLBACK AFTER THREE VOICE FAILURES
+    private fun showManualFallback() {
+        authStage = "MANUAL"
+
+        authInfo.text =
+            "VOICE VERIFICATION FAILED. ENTER CODE MANUALLY."
+
+        manualCode.visibility = android.view.View.VISIBLE
+
+        if (authPanel.childCount > 3) {
+            authPanel.getChildAt(3).visibility =
+                android.view.View.VISIBLE
+        }
+
+        status.text = "MANUAL AUTHENTICATION REQUIRED"
+
+        speak(
+            "Voice authentication failed, Sir. " +
+                "Please enter your access code manually."
+        )
+
+        manualCode.requestFocus()
+    }
+
+    // TEXT AND VOICE CHAT
+    private fun askJarvis(message: String) {
+        if (!isAuthenticated || message.isBlank()) return
+
+        input.text.clear()
+        status.text = "JARVIS THINKING..."
+
+        executor.execute {
+            try {
+                val connection = URL(
+                    "$WORKER_URL/api/chat"
+                ).openConnection() as HttpURLConnection
+
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 15000
+                connection.readTimeout = 60000
+                connection.doOutput = true
+
+                connection.setRequestProperty(
+                    "Content-Type",
+                    "application/json"
+                )
+
+                connection.setRequestProperty(
+                    "X-Jarvis-Access-Code",
+                    ownerCodeValue
+                )
+
+                val body = JSONObject()
+                    .put("message", message)
+                    .toString()
+
+                connection.outputStream.use {
+                    it.write(body.toByteArray(Charsets.UTF_8))
+                }
+
+                val responseCode = connection.responseCode
+
+                val stream =
+                    if (responseCode in 200..299) {
+                        connection.inputStream
+                    } else {
+                        connection.errorStream
+                    }
+
+                val response = stream?.bufferedReader()
+                    ?.use { it.readText() } ?: ""
+
+                connection.disconnect()
+
+                val json = JSONObject(response)
+
+                if (responseCode !in 200..299) {
+                    throw Exception(
+                        json.optString("error", "AI request failed")
+                    )
+                }
+
+                val reply = json.optString("reply", "")
+
+                if (reply.isBlank()) {
+                    throw Exception("Empty AI response")
+                }
+
+                runOnUiThread {
+                    output.text = reply
+                    status.text = "JARVIS ONLINE"
+                    speak(reply)
+                }
+
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.text = "CONNECTION ERROR"
+                    output.text = "Sir, ${e.message ?: "Something went wrong."}"
+                    speak("Sorry Sir. I am unable to connect right now.")
+                }
+            }
+        }
+    }
+
+    // NORMAL VOICE INPUT
+    private fun startListening() {
+        if (!isAuthenticated) return
+
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            status.text = "SPEECH RECOGNITION UNAVAILABLE"
+            finishVoiceCycle()
+            return
+        }
+
+        speech?.destroy()
+        speech = SpeechRecognizer.createSpeechRecognizer(this)
+
+        speech?.setRecognitionListener(
+            object : RecognitionListener {
+
+                override fun onReadyForSpeech(params: Bundle?) {
+                    status.text = "LISTENING..."
+                }
+
+                override fun onResults(results: Bundle?) {
+                    val message = results?.getStringArrayList(
+                        SpeechRecognizer.RESULTS_RECOGNITION
+                    )?.firstOrNull()
+
+                    speech?.destroy()
+                    speech = null
+
+                    if (!message.isNullOrBlank()) {
+                        askJarvis(message)
+                    } else {
+                        status.text = "NO VOICE DETECTED"
+                        finishVoiceCycle()
+                    }
+                }
+
+                override fun onError(error: Int) {
+                    speech?.destroy()
+                    speech = null
+
+                    status.text = "VOICE INPUT ERROR"
+                    finishVoiceCycle()
+                }
+
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            }
+        )
+
+        val intent = Intent(
+            RecognizerIntent.ACTION_RECOGNIZE_SPEECH
+        ).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE,
+                "hi-IN"
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_PARTIAL_RESULTS,
+                false
+            )
+        }
+
+        speech?.startListening(intent)
+    }
+
+    // TEXT TO SPEECH
+    private fun speak(message: String) {
+        if (!ttsReady) return
+
+        tts.speak(
+            message,
+            TextToSpeech.QUEUE_FLUSH,
+            null,
+            "JARVIS_REPLY"
+        )
+    }
+
+    // TTS INITIALISATION AND AUTH PROMPT LISTENER
+    override fun onInit(result: Int) {
+        if (result == TextToSpeech.SUCCESS) {
+            val languageResult = tts.setLanguage(Locale("en", "IN"))
+
+            ttsReady =
+                languageResult != TextToSpeech.LANG_MISSING_DATA &&
+                languageResult != TextToSpeech.LANG_NOT_SUPPORTED
+
+            tts.setSpeechRate(0.95f)
+            tts.setPitch(0.95f)
+
+            tts.setOnUtteranceProgressListener(
+                object : UtteranceProgressListener() {
+
+                    override fun onStart(utteranceId: String?) {}
+
+                    override fun onDone(utteranceId: String?) {
+                        handler.post {
+                            when (utteranceId) {
+                                "AUTH_PROMPT" -> {
+                                    if (!isAuthenticated &&
+                                        permissionGranted &&
+                                        authStage != "VERIFYING"
+                                    ) {
+                                        startAuthListening()
+                                    }
+                                }
+
+                                "JARVIS_REPLY" -> {
+                                    finishVoiceCycle()
+                                }
+                            }
+                        }
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        handler.post {
+                            if (utteranceId == "AUTH_PROMPT" &&
+                                !isAuthenticated
+                            ) {
+                                startAuthListening()
+                            } else {
+                                finishVoiceCycle()
+                            }
+                        }
+                    }
+                }
+            )
+
+            if (permissionGranted) {
+                beginAuthentication()
+            }
+
+        } else {
+            ttsReady = false
+            status.text = "VOICE ENGINE INITIALISATION FAILED"
+            authInfo.text = "PLEASE CHECK ANDROID TEXT TO SPEECH"
+        }
+    }
+
+    // WAKE WORD SERVICE
+    private fun startWakeService() {
+        if (!isAuthenticated) return
+
+        if (ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.RECORD_AUDIO
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            status.text = "MICROPHONE PERMISSION REQUIRED"
+            return
+        }
+
+        val serviceIntent = Intent(
+            this,
+            WakeWordService::class.java
+        )
+
+        try {
+            ContextCompat.startForegroundService(
+                this,
+                serviceIntent
+            )
+        } catch (e: Exception) {
+            status.text = "WAKE SERVICE START FAILED"
+        }
+    }
+
+    private fun rearmWakeService() {
+        if (!isAuthenticated) return
+
+        val serviceIntent = Intent(
+            this,
+            WakeWordService::class.java
+        ).apply {
+            action = WakeWordService.ACTION_REARM
+        }
+
+        try {
+            ContextCompat.startForegroundService(
+                this,
+                serviceIntent
+            )
+        } catch (_: Exception) {
+            status.text = "WAKE SERVICE RESTART FAILED"
+        }
+    }
+
+    private fun finishVoiceCycle() {
+        if (!voiceWakeCycle || !isAuthenticated) return
+
+        voiceWakeCycle = false
+
+        speech?.destroy()
+        speech = null
+
+        handler.postDelayed({
+            if (!isFinishing && isAuthenticated) {
+                rearmWakeService()
+            }
+        }, 900)
+    }
+
+    override fun onDestroy() {
+        speech?.destroy()
+        speech = null
+
+        if (receiverRegistered) {
+            try {
+                unregisterReceiver(wakeReceiver)
+            } catch (_: Exception) {
+            }
+        }
+
+        if (::tts.isInitialized) {
+            tts.stop()
+            tts.shutdown()
+        }
+
+        executor.shutdownNow()
+        handler.removeCallbacksAndMessages(null)
+
+        super.onDestroy()
+    }
+}
+    
