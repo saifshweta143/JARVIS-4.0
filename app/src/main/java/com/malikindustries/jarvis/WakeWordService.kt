@@ -39,18 +39,18 @@ class WakeWordService : Service() {
 
     private var modelLoading = false
     private var wakeTriggered = false
-    private var rearmPending = false
+    private var restartPending = false
+    private var serviceDestroyed = false
 
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
         super.onCreate()
-
         createNotificationChannel()
 
         startForeground(
             NOTIFICATION_ID,
-            createNotification("Loading offline voice engine...")
+            createNotification("Starting offline voice engine...")
         )
     }
 
@@ -65,26 +65,28 @@ class WakeWordService : Service() {
                 Manifest.permission.RECORD_AUDIO
             ) != PackageManager.PERMISSION_GRANTED
         ) {
+            updateNotification("Microphone permission required")
             stopSelf()
             return START_NOT_STICKY
         }
 
-        if (intent?.action == ACTION_REARM) {
-            rearmRecognition()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_REARM -> {
+                rearmRecognition()
+                return START_NOT_STICKY
+            }
         }
 
         if (model == null && !modelLoading) {
             loadModel()
         }
 
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun loadModel() {
         modelLoading = true
-
-        updateNotification("Preparing offline voice engine...")
+        updateNotification("Loading offline voice model...")
 
         StorageService.unpack(
             this,
@@ -92,6 +94,11 @@ class WakeWordService : Service() {
             "model",
             object : StorageService.Callback<Model> {
                 override fun onComplete(result: Model) {
+                    if (serviceDestroyed) {
+                        result.close()
+                        return
+                    }
+
                     model = result
                     modelLoading = false
                     startRecognition()
@@ -101,7 +108,7 @@ class WakeWordService : Service() {
                 override fun onComplete(error: java.io.IOException) {
                     modelLoading = false
                     updateNotification(
-                        "Vosk model error: ${error.message}"
+                        "Model loading failed: ${error.message}"
                     )
                 }
             }
@@ -109,21 +116,36 @@ class WakeWordService : Service() {
     }
 
     private fun startRecognition() {
+        if (serviceDestroyed || wakeTriggered) return
+
+        if (ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.RECORD_AUDIO
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            updateNotification("Microphone permission missing")
+            return
+        }
+
         try {
+            releaseRecognition()
+
             val loadedModel = model ?: return
 
-            if (recognizer == null) {
-                recognizer = Recognizer(loadedModel, 16000.0f)
-            }
+            val newRecognizer = Recognizer(
+                loadedModel,
+                16000.0f
+            )
 
-            if (speechService == null) {
-                speechService = SpeechService(
-                    recognizer,
-                    16000.0f
-                )
-            }
+            val newSpeechService = SpeechService(
+                newRecognizer,
+                16000.0f
+            )
 
-            speechService?.startListening(
+            recognizer = newRecognizer
+            speechService = newSpeechService
+
+            val started = newSpeechService.startListening(
                 object : RecognitionListener {
 
                     override fun onPartialResult(hypothesis: String) {
@@ -139,27 +161,38 @@ class WakeWordService : Service() {
                     }
 
                     override fun onError(exception: Exception) {
-                        updateNotification(
-                            "Voice engine error: ${exception.message}"
-                        )
+                        if (!wakeTriggered && !serviceDestroyed) {
+                            updateNotification(
+                                "Voice engine restarting..."
+                            )
+                            scheduleRestart()
+                        }
                     }
 
                     override fun onTimeout() {
+                        if (!wakeTriggered && !serviceDestroyed) {
+                            scheduleRestart()
+                        }
                     }
                 }
             )
 
-            updateNotification("Listening locally for Hey JARVIS")
+            if (started) {
+                updateNotification("Listening locally • Say Hey JARVIS")
+            } else {
+                scheduleRestart()
+            }
 
         } catch (e: Exception) {
             updateNotification(
-                "Voice engine failed: ${e.message}"
+                "Voice engine error: ${e.message}"
             )
+            scheduleRestart()
         }
     }
 
     private fun checkWakePhrase(result: String) {
-        if (wakeTriggered) return
+        if (wakeTriggered || serviceDestroyed) return
 
         try {
             val json = JSONObject(result)
@@ -174,55 +207,84 @@ class WakeWordService : Service() {
                 .replace(Regex("\\s+"), " ")
                 .trim()
 
-            if (clean.contains("hey jarvis")) {
+            if (
+                clean.contains("hey jarvis") ||
+                clean == "jarvis"
+            ) {
                 wakeTriggered = true
-                rearmPending = false
+                restartPending = false
+                handler.removeCallbacksAndMessages(null)
 
-                speechService?.cancel()
-                speechService?.shutdown()
-                speechService = null
+                releaseRecognition()
 
                 updateNotification("Hey JARVIS detected")
 
                 val wakeIntent = Intent(ACTION_WAKE_WORD)
                 wakeIntent.setPackage(packageName)
-
                 sendBroadcast(wakeIntent)
             }
 
         } catch (_: Exception) {
+            // Ignore malformed recognition results.
         }
     }
 
     private fun rearmRecognition() {
-        if (model == null || rearmPending) return
+        if (serviceDestroyed || model == null) return
 
-        rearmPending = true
-
-        updateNotification("Reactivating offline voice engine...")
-
-        try {
-            speechService?.cancel()
-            speechService?.shutdown()
-            speechService = null
-        } catch (_: Exception) {
-        }
+        restartPending = false
+        handler.removeCallbacksAndMessages(null)
 
         wakeTriggered = false
 
-        handler.postDelayed({
-            rearmPending = false
+        updateNotification("Reactivating offline voice engine...")
 
-            if (model != null &&
-                ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.RECORD_AUDIO
-                ) == PackageManager.PERMISSION_GRANTED
-            ) {
+        releaseRecognition()
+
+        handler.postDelayed({
+            if (!serviceDestroyed && !wakeTriggered) {
                 startRecognition()
             }
+        }, 1200)
+    }
 
-        }, 800)
+    private fun scheduleRestart() {
+        if (restartPending || wakeTriggered || serviceDestroyed) {
+            return
+        }
+
+        restartPending = true
+
+        releaseRecognition()
+
+        handler.postDelayed({
+            restartPending = false
+
+            if (!serviceDestroyed && !wakeTriggered) {
+                startRecognition()
+            }
+        }, 1500)
+    }
+
+    private fun releaseRecognition() {
+        try {
+            speechService?.cancel()
+        } catch (_: Exception) {
+        }
+
+        try {
+            speechService?.shutdown()
+        } catch (_: Exception) {
+        }
+
+        speechService = null
+
+        try {
+            recognizer?.close()
+        } catch (_: Exception) {
+        }
+
+        recognizer = null
     }
 
     private fun createNotificationChannel() {
@@ -261,28 +323,24 @@ class WakeWordService : Service() {
     }
 
     private fun updateNotification(message: String) {
-        val manager =
-            getSystemService(NotificationManager::class.java)
-
-        manager.notify(
-            NOTIFICATION_ID,
-            createNotification(message)
-        )
+        getSystemService(NotificationManager::class.java)
+            .notify(
+                NOTIFICATION_ID,
+                createNotification(message)
+            )
     }
 
     override fun onDestroy() {
+        serviceDestroyed = true
         handler.removeCallbacksAndMessages(null)
 
+        releaseRecognition()
+
         try {
-            speechService?.cancel()
-            speechService?.shutdown()
-            recognizer?.close()
             model?.close()
         } catch (_: Exception) {
         }
 
-        speechService = null
-        recognizer = null
         model = null
 
         super.onDestroy()
