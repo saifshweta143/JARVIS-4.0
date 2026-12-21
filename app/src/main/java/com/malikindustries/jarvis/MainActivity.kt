@@ -37,11 +37,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var tts: TextToSpeech
 
     private var speech: SpeechRecognizer? = null
+    private var ttsReady = false
+    private var receiverRegistered = false
+    private var voiceWakeCycle = false
+
     private val executor = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
-
-    private var receiverRegistered = false
-    private var ttsReady = false
 
     companion object {
         private const val PERMISSION_REQUEST = 101
@@ -50,10 +51,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val wakeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == WakeWordService.ACTION_WAKE_WORD) {
-                status.text = "JARVIS ACTIVATED • SPEAK NOW"
+                voiceWakeCycle = true
+                status.text = "HEY JARVIS DETECTED"
 
                 handler.postDelayed({
-                    startListening()
+                    if (!isFinishing && voiceWakeCycle) {
+                        startListening()
+                    }
                 }, 700)
             }
         }
@@ -63,26 +67,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
 
         tts = TextToSpeech(this, this)
-
-        tts.setOnUtteranceProgressListener(
-            object : UtteranceProgressListener() {
-
-                override fun onStart(utteranceId: String?) {
-                }
-
-                override fun onDone(utteranceId: String?) {
-                    runOnUiThread {
-                        rearmWakeWord()
-                    }
-                }
-
-                override fun onError(utteranceId: String?) {
-                    runOnUiThread {
-                        rearmWakeWord()
-                    }
-                }
-            }
-        )
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -155,6 +139,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         mic.setOnClickListener {
+            voiceWakeCycle = false
             startListening()
         }
 
@@ -162,12 +147,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         val filter = IntentFilter(WakeWordService.ACTION_WAKE_WORD)
 
-        ContextCompat.registerReceiver(
-            this,
-            wakeReceiver,
-            filter,
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(
+                wakeReceiver,
+                filter,
+                Context.RECEIVER_NOT_EXPORTED
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(wakeReceiver, filter)
+        }
 
         receiverRegistered = true
 
@@ -222,41 +211,49 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 WakeWordService::class.java
             )
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(serviceIntent)
-            } else {
-                startService(serviceIntent)
-            }
+            ContextCompat.startForegroundService(
+                this,
+                serviceIntent
+            )
 
-            status.text = "JARVIS VOICE SERVICE STARTED"
+            status.text = "JARVIS VOICE SERVICE STARTING"
 
         } catch (e: Exception) {
             status.text = "SERVICE ERROR: ${e.message}"
         }
     }
 
-    private fun rearmWakeWord() {
-        if (isFinishing || isDestroyed) return
-
+    private fun rearmWakeService() {
         try {
-            speech?.cancel()
-            speech?.destroy()
-            speech = null
-
-            val intent = Intent(
+            val serviceIntent = Intent(
                 this,
                 WakeWordService::class.java
             ).apply {
                 action = WakeWordService.ACTION_REARM
             }
 
-            startService(intent)
+            startService(serviceIntent)
 
-            status.text = "JARVIS READY • SAY HEY JARVIS"
+            status.text = "JARVIS LISTENING FOR WAKE WORD"
 
         } catch (e: Exception) {
             status.text = "WAKE SERVICE ERROR: ${e.message}"
         }
+    }
+
+    private fun finishVoiceCycle() {
+        if (!voiceWakeCycle) return
+
+        voiceWakeCycle = false
+
+        speech?.destroy()
+        speech = null
+
+        handler.postDelayed({
+            if (!isFinishing) {
+                rearmWakeService()
+            }
+        }, 900)
     }
 
     override fun onRequestPermissionsResult(
@@ -292,7 +289,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         if (!endpoint.startsWith("https://") || code.isBlank()) {
             output.text = "Please enter your Worker URL and owner code."
-            rearmWakeWord()
+            finishVoiceCycle()
             return
         }
 
@@ -329,10 +326,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val responseCode = connection.responseCode
 
                 val stream =
-                    if (responseCode in 200..299)
+                    if (responseCode in 200..299) {
                         connection.inputStream
-                    else
+                    } else {
                         connection.errorStream
+                    }
 
                 val response = stream.bufferedReader()
                     .use { it.readText() }
@@ -349,11 +347,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 runOnUiThread {
                     if (reply.isNotBlank()) {
                         output.text = reply
-                        status.text = "JARVIS RESPONDING..."
+                        status.text = "JARVIS ONLINE"
                         speak(reply)
                     } else {
                         output.text = "AI response: $response"
-                        rearmWakeWord()
+                        status.text = "NO RESPONSE"
+                        finishVoiceCycle()
                     }
                 }
 
@@ -361,7 +360,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 runOnUiThread {
                     output.text = "Connection error: ${e.message}"
                     status.text = "CONNECTION FAILED"
-                    rearmWakeWord()
+                    finishVoiceCycle()
                 }
             }
         }
@@ -370,7 +369,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun startListening() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             output.text = "Speech recognition is unavailable."
-            rearmWakeWord()
+            finishVoiceCycle()
             return
         }
 
@@ -380,6 +379,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             ) != PackageManager.PERMISSION_GRANTED
         ) {
             checkWakePermissions()
+            finishVoiceCycle()
             return
         }
 
@@ -390,7 +390,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             object : android.speech.RecognitionListener {
 
                 override fun onReadyForSpeech(params: Bundle?) {
-                    status.text = "LISTENING..."
+                    status.text = "LISTENING FOR YOUR COMMAND..."
                 }
 
                 override fun onResults(results: Bundle?) {
@@ -398,17 +398,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         SpeechRecognizer.RESULTS_RECOGNITION
                     )?.firstOrNull()
 
+                    speech?.destroy()
+                    speech = null
+
                     if (!words.isNullOrBlank()) {
                         input.setText(words)
                         askJarvis(words)
                     } else {
-                        rearmWakeWord()
+                        output.text = "I didn't catch that. Please try again."
+                        finishVoiceCycle()
                     }
                 }
 
                 override fun onError(error: Int) {
                     status.text = "VOICE INPUT ERROR: $error"
-                    rearmWakeWord()
+                    finishVoiceCycle()
                 }
 
                 override fun onBeginningOfSpeech() {}
@@ -427,7 +431,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
             )
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE,
+                "hi-IN"
+            )
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE,
                 "hi-IN"
@@ -445,20 +452,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val clean = message.replace(Regex("[*_#`]"), "")
 
         if (!ttsReady) {
-            rearmWakeWord()
+            finishVoiceCycle()
             return
         }
 
-        val result = tts.speak(
+        tts.speak(
             clean,
             TextToSpeech.QUEUE_FLUSH,
             null,
             "JARVIS_REPLY"
         )
-
-        if (result == TextToSpeech.ERROR) {
-            rearmWakeWord()
-        }
     }
 
     override fun onInit(result: Int) {
@@ -466,20 +469,48 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             ttsReady = true
             tts.language = Locale("en", "IN")
             tts.setSpeechRate(0.92f)
+
+            tts.setOnUtteranceProgressListener(
+                object : UtteranceProgressListener() {
+
+                    override fun onStart(utteranceId: String?) {
+                    }
+
+                    override fun onDone(utteranceId: String?) {
+                        if (utteranceId == "JARVIS_REPLY") {
+                            runOnUiThread {
+                                finishVoiceCycle()
+                            }
+                        }
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        runOnUiThread {
+                            finishVoiceCycle()
+                        }
+                    }
+                }
+            )
+        } else {
+            ttsReady = false
         }
     }
 
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+
         if (receiverRegistered) {
             unregisterReceiver(wakeReceiver)
             receiverRegistered = false
         }
 
-        handler.removeCallbacksAndMessages(null)
-
         speech?.destroy()
+        speech = null
+
         tts.stop()
         tts.shutdown()
+
         executor.shutdown()
 
         super.onDestroy()
