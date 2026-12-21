@@ -88,6 +88,56 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         status = label("SYSTEM INITIALISING...", 14f, Color.GREEN)
         root.addView(status)
+        
+        // JARVIS 3D HOLOGRAM PANEL
+        val hologram = HologramView(this)
+
+        root.addView(
+            hologram,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (300 * resources.displayMetrics.density).toInt()
+            )
+        )
+
+        var hologramRotating = true
+
+        val hologramControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        val rotateButton = Button(this).apply {
+            text = "PAUSE ROTATION"
+        }
+
+        val resetButton = Button(this).apply {
+            text = "RESET VIEW"
+        }
+
+        hologramControls.addView(
+            rotateButton,
+            LinearLayout.LayoutParams(0, 55, 1f)
+        )
+
+        hologramControls.addView(
+            resetButton,
+            LinearLayout.LayoutParams(0, 55, 1f)
+        )
+
+        root.addView(hologramControls)
+
+        rotateButton.setOnClickListener {
+            hologramRotating = !hologramRotating
+            hologram.setAutoRotate(hologramRotating)
+            rotateButton.text =
+                if (hologramRotating) "PAUSE ROTATION"
+                else "RESUME ROTATION"
+        }
+
+        resetButton.setOnClickListener {
+            hologram.resetView()
+        }
+
 
         workerUrl = EditText(this).apply {
             hint = "Cloudflare Worker URL"
