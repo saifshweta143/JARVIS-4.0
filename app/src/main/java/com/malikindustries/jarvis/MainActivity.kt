@@ -362,7 +362,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
                 val success =
                     responseCode in 200..299 &&
-                    json.optBoolean("success", false)
+                    json.optBoolean("ok", false)
 
                 runOnUiThread {
                     verifyButton.isEnabled = true
