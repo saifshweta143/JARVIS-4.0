@@ -2,6 +2,7 @@
 package com.malikindustries.jarvis
 
 import android.content.Context
+import android.widget.FrameLayout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -17,19 +18,29 @@ import io.github.sceneview.rememberCameraManipulator
 import io.github.sceneview.rememberModelInstance
 import io.github.sceneview.math.Rotation
 
-class HologramView(context: Context) : ComposeView(context) {
+class HologramView(context: Context) : FrameLayout(context) {
 
     private val autoRotateState = mutableStateOf(true)
     private val pausedState = mutableStateOf(false)
     private val rotationYState = mutableFloatStateOf(0f)
     private val resetKey = mutableIntStateOf(0)
 
+    private val composeView = ComposeView(context)
+
     init {
-        setViewCompositionStrategy(
+        composeView.setViewCompositionStrategy(
             ViewCompositionStrategy.DisposeOnDetachedFromWindow
         )
 
-        setContent {
+        addView(
+            composeView,
+            LayoutParams(
+                LayoutParams.MATCH_PARENT,
+                LayoutParams.MATCH_PARENT
+            )
+        )
+
+        composeView.setContent {
 
             LaunchedEffect(
                 autoRotateState.value,
@@ -59,7 +70,6 @@ class HologramView(context: Context) : ComposeView(context) {
                     )
 
                     reactor?.let {
-
                         ModelNode(
                             modelInstance = it,
                             scaleToUnits = 1.0f,
