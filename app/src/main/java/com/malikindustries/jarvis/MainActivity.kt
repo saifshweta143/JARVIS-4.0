@@ -149,12 +149,13 @@ scroll.addView(
 
         hologram = HologramView(this)
         root.addView(
-            hologram,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                300
-            )
-        )
+    hologram,
+    LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        0,
+        1f
+    )
+)
 
         val hologramControls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -176,7 +177,6 @@ scroll.addView(
 
         hologramControls.addView(pauseButton, weightParams())
         hologramControls.addView(resetButton, weightParams())
-        root.addView(hologramControls)
 
         authPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -251,7 +251,10 @@ scroll.addView(
         chatPanel.addView(actions)
 
         root.addView(chatPanel)
-        setContentView(scroll)
+
+root.addView(hologramControls)
+
+setContentView(scroll)
     }
 
     private fun makeText(
