@@ -1,4 +1,3 @@
-
 package com.malikindustries.jarvis
 
 import android.Manifest
@@ -32,6 +31,12 @@ import java.util.concurrent.Executors
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
+    companion object {
+        private const val PERMISSION_REQUEST = 101
+        private const val WORKER_URL =
+            "https://malik-industries-jarvis-4.sm7297875.workers.dev"
+    }
+
     private lateinit var status: TextView
     private lateinit var output: TextView
     private lateinit var input: EditText
@@ -58,21 +63,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val executor = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
 
-    companion object {
-        private const val PERMISSION_REQUEST = 101
-
-        private const val WORKER_URL =
-            "https://malik-industries-jarvis-4.sm7297875.workers.dev"
-    }
-
     private val wakeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (!isAuthenticated) return
 
             voiceWakeCycle = true
-
             status.text = "JARVIS ACTIVATED"
-            startListening()
+
+            handler.postDelayed({
+                if (isAuthenticated) startListening()
+            }, 700)
         }
     }
 
@@ -86,40 +86,44 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         buildInterface()
         registerWakeReceiver()
-        checkAuthenticationPermissions()
+        checkPermissions()
     }
 
     private fun buildInterface() {
         val scroll = ScrollView(this)
         scroll.setBackgroundColor(Color.rgb(3, 10, 18))
 
-        val root = LinearLayout(this)
-        root.orientation = LinearLayout.VERTICAL
-        root.setPadding(18, 20, 18, 24)
-        root.gravity = Gravity.CENTER_HORIZONTAL
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(18, 20, 18, 24)
+        }
 
         scroll.addView(root)
 
-        val heading = TextView(this)
-        heading.text = "MALIK INDUSTRIES"
-        heading.textSize = 23f
-        heading.setTextColor(Color.CYAN)
-        heading.gravity = Gravity.CENTER
+        val heading = TextView(this).apply {
+            text = "MALIK INDUSTRIES"
+            textSize = 23f
+            setTextColor(Color.CYAN)
+            gravity = Gravity.CENTER
+        }
         root.addView(heading)
 
-        val subtitle = TextView(this)
-        subtitle.text = "J.A.R.V.I.S. 4.0"
-        subtitle.textSize = 17f
-        subtitle.setTextColor(Color.WHITE)
-        subtitle.gravity = Gravity.CENTER
+        val subtitle = TextView(this).apply {
+            text = "J.A.R.V.I.S. 4.0"
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        }
         root.addView(subtitle)
 
-        status = TextView(this)
-        status.text = "SYSTEM INITIALIZING..."
-        status.textSize = 13f
-        status.setTextColor(Color.CYAN)
-        status.gravity = Gravity.CENTER
-        status.setPadding(0, 16, 0, 12)
+        status = TextView(this).apply {
+            text = "SYSTEM INITIALIZING..."
+            textSize = 13f
+            setTextColor(Color.CYAN)
+            gravity = Gravity.CENTER
+            setPadding(0, 16, 0, 12)
+        }
         root.addView(status)
 
         hologram = HologramView(this)
@@ -131,56 +135,61 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             )
         )
 
-        val hologramControls = LinearLayout(this)
-        hologramControls.gravity = Gravity.CENTER
-        hologramControls.orientation = LinearLayout.HORIZONTAL
-
-        val rotateButton = Button(this)
-        rotateButton.text = "PAUSE / RESUME"
-        rotateButton.setOnClickListener {
-            hologramRotating = !hologramRotating
-            hologram.setAutoRotate(hologramRotating)
+        val hologramControls = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
         }
 
-        val resetButton = Button(this)
-        resetButton.text = "RESET VIEW"
-        resetButton.setOnClickListener {
-            hologram.resetView()
+        val rotateButton = Button(this).apply {
+            text = "PAUSE / RESUME"
+            setOnClickListener {
+                hologramRotating = !hologramRotating
+                hologram.setAutoRotate(hologramRotating)
+            }
+        }
+
+        val resetButton = Button(this).apply {
+            text = "RESET VIEW"
+            setOnClickListener {
+                hologram.resetView()
+            }
         }
 
         hologramControls.addView(rotateButton)
         hologramControls.addView(resetButton)
         root.addView(hologramControls)
 
-        // MANUAL OWNER AUTHENTICATION
+        authPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 22, 0, 12)
+        }
 
-        authPanel = LinearLayout(this)
-        authPanel.orientation = LinearLayout.VERTICAL
-        authPanel.setPadding(0, 22, 0, 12)
-
-        val authTitle = TextView(this)
-        authTitle.text = "OWNER AUTHENTICATION"
-        authTitle.textSize = 18f
-        authTitle.setTextColor(Color.CYAN)
-        authTitle.gravity = Gravity.CENTER
+        val authTitle = TextView(this).apply {
+            text = "OWNER AUTHENTICATION"
+            textSize = 18f
+            setTextColor(Color.CYAN)
+            gravity = Gravity.CENTER
+        }
         authPanel.addView(authTitle)
 
-        authInfo = TextView(this)
-        authInfo.text = "Enter your owner access code."
-        authInfo.textSize = 14f
-        authInfo.setTextColor(Color.WHITE)
-        authInfo.gravity = Gravity.CENTER
-        authInfo.setPadding(0, 12, 0, 12)
+        authInfo = TextView(this).apply {
+            text = "Enter your owner access code."
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, 12, 0, 12)
+        }
         authPanel.addView(authInfo)
 
-        manualCode = EditText(this)
-        manualCode.hint = "Enter owner access code"
-        manualCode.setHintTextColor(Color.GRAY)
-        manualCode.setTextColor(Color.WHITE)
-        manualCode.inputType =
-            InputType.TYPE_CLASS_TEXT or
-            InputType.TYPE_TEXT_VARIATION_PASSWORD
-        manualCode.setSingleLine(true)
+        manualCode = EditText(this).apply {
+            hint = "Enter owner access code"
+            setHintTextColor(Color.GRAY)
+            setTextColor(Color.WHITE)
+            inputType =
+                InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+
         authPanel.addView(
             manualCode,
             LinearLayout.LayoutParams(
@@ -189,35 +198,38 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             )
         )
 
-        verifyButton = Button(this)
-        verifyButton.text = "VERIFY ACCESS"
-        verifyButton.setOnClickListener {
-            verifyAccessCode(manualCode.text.toString())
+        verifyButton = Button(this).apply {
+            text = "VERIFY ACCESS"
+            setOnClickListener {
+                verifyAccessCode(manualCode.text.toString())
+            }
         }
-        authPanel.addView(verifyButton)
 
+        authPanel.addView(verifyButton)
         root.addView(authPanel)
 
-        // CHAT INTERFACE
+        chatPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 20, 0, 12)
+            visibility = View.GONE
+        }
 
-        chatPanel = LinearLayout(this)
-        chatPanel.orientation = LinearLayout.VERTICAL
-        chatPanel.setPadding(0, 20, 0, 12)
-        chatPanel.visibility = View.GONE
-
-        val chatTitle = TextView(this)
-        chatTitle.text = "JARVIS COMMUNICATION"
-        chatTitle.textSize = 17f
-        chatTitle.setTextColor(Color.CYAN)
-        chatTitle.gravity = Gravity.CENTER
+        val chatTitle = TextView(this).apply {
+            text = "JARVIS COMMUNICATION"
+            textSize = 17f
+            setTextColor(Color.CYAN)
+            gravity = Gravity.CENTER
+        }
         chatPanel.addView(chatTitle)
 
-        output = TextView(this)
-        output.text = "Good day, Sir. JARVIS is ready."
-        output.textSize = 15f
-        output.setTextColor(Color.WHITE)
-        output.setPadding(12, 16, 12, 16)
-        output.minHeight = 120
+        output = TextView(this).apply {
+            text = "Good day, Sir. JARVIS is ready."
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setPadding(12, 16, 12, 16)
+            minHeight = 120
+        }
+
         chatPanel.addView(
             output,
             LinearLayout.LayoutParams(
@@ -226,47 +238,51 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             )
         )
 
-        input = EditText(this)
-        input.hint = "Type your command..."
-        input.setHintTextColor(Color.GRAY)
-        input.setTextColor(Color.WHITE)
+        input = EditText(this).apply {
+            hint = "Type your command..."
+            setHintTextColor(Color.GRAY)
+            setTextColor(Color.WHITE)
+        }
         chatPanel.addView(input)
 
-        val chatButtons = LinearLayout(this)
-        chatButtons.gravity = Gravity.CENTER
+        val buttons = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+        }
 
-        val sendButton = Button(this)
-        sendButton.text = "SEND"
-        sendButton.setOnClickListener {
-            val message = input.text.toString().trim()
-            if (message.isNotEmpty()) {
-                input.text.clear()
-                askJarvis(message)
+        val sendButton = Button(this).apply {
+            text = "SEND"
+            setOnClickListener {
+                val command = input.text.toString().trim()
+                if (command.isNotEmpty()) {
+                    input.text.clear()
+                    askJarvis(command)
+                }
             }
         }
 
-        val micButton = Button(this)
-        micButton.text = "VOICE"
-        micButton.setOnClickListener {
-            if (isAuthenticated && permissionGranted) {
-                voiceWakeCycle = wakeServiceStarted
-                startListening()
-            } else {
-                status.text = "MICROPHONE PERMISSION REQUIRED"
+        val micButton = Button(this).apply {
+            text = "VOICE"
+            setOnClickListener {
+                if (isAuthenticated && permissionGranted) {
+                    voiceWakeCycle = wakeServiceStarted
+                    startListening()
+                } else {
+                    status.text = "MICROPHONE PERMISSION REQUIRED"
+                }
             }
         }
 
-        chatButtons.addView(sendButton)
-        chatButtons.addView(micButton)
-        chatPanel.addView(chatButtons)
+        buttons.addView(sendButton)
+        buttons.addView(micButton)
+        chatPanel.addView(buttons)
 
         root.addView(chatPanel)
-
         setContentView(scroll)
     }
 
-    private fun checkAuthenticationPermissions() {
-        val permissions = mutableListOf<String>()
+    // PART 1 COMPLETE — CONTINUE PART 2 BELOW
+    private fun checkPermissions() {
+        val missing = mutableListOf<String>()
 
         if (
             ContextCompat.checkSelfPermission(
@@ -274,7 +290,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 Manifest.permission.RECORD_AUDIO
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            permissions.add(Manifest.permission.RECORD_AUDIO)
+            missing.add(Manifest.permission.RECORD_AUDIO)
         } else {
             permissionGranted = true
         }
@@ -286,12 +302,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 Manifest.permission.POST_NOTIFICATIONS
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+            missing.add(Manifest.permission.POST_NOTIFICATIONS)
         }
 
-        if (permissions.isNotEmpty()) {
+        if (missing.isNotEmpty()) {
             requestPermissions(
-                permissions.toTypedArray(),
+                missing.toTypedArray(),
                 PERMISSION_REQUEST
             )
         } else {
@@ -325,7 +341,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
-    // MANUAL-ONLY AUTHENTICATION
+    // MANUAL OWNER AUTHENTICATION
 
     private fun verifyAccessCode(code: String) {
         if (code.isBlank() || isAuthenticated) return
@@ -339,13 +355,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             var connection: HttpURLConnection? = null
 
             try {
-                val url = URL("$WORKER_URL/api/verify")
-                connection = url.openConnection() as HttpURLConnection
+                connection =
+                    URL("$WORKER_URL/api/verify")
+                        .openConnection() as HttpURLConnection
 
                 connection.requestMethod = "POST"
                 connection.connectTimeout = 15000
                 connection.readTimeout = 20000
                 connection.doOutput = true
+
                 connection.setRequestProperty(
                     "Content-Type",
                     "application/json"
@@ -373,6 +391,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 } ?: "{}"
 
                 val response = JSONObject(responseText)
+
                 val verified =
                     response.optBoolean("ok", false) &&
                     responseCode in 200..299
@@ -384,7 +403,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
                         authPanel.visibility = View.GONE
                         chatPanel.visibility = View.VISIBLE
-
                         manualCode.text.clear()
 
                         status.text = "ACCESS GRANTED"
@@ -400,14 +418,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         manualCode.isEnabled = true
                         manualCode.text.clear()
 
-                        val message =
+                        authInfo.text =
                             if (responseCode == 429) {
-                                "Too many attempts. Please wait before trying again."
+                                "Too many attempts. Please wait and try again."
                             } else {
                                 "Access denied, Sir. Please try again."
                             }
 
-                        authInfo.text = message
                         status.text = "ACCESS DENIED"
 
                         speak(
@@ -423,7 +440,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     manualCode.isEnabled = true
 
                     authInfo.text =
-                        "Connection error. Check your internet and try again."
+                        "Connection error. Check internet and try again."
 
                     status.text = "CONNECTION ERROR"
                 }
@@ -433,7 +450,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
-    // WAKE WORD SERVICE
+    // WAKE WORD RECEIVER
 
     private fun registerWakeReceiver() {
         val filter = IntentFilter(
@@ -458,12 +475,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (!isAuthenticated || !permissionGranted) return
 
         try {
-            val intent = Intent(
+            val serviceIntent = Intent(
                 this,
                 WakeWordService::class.java
             )
 
-            ContextCompat.startForegroundService(this, intent)
+            ContextCompat.startForegroundService(
+                this,
+                serviceIntent
+            )
 
             wakeServiceStarted = true
             status.text = "JARVIS ONLINE • SAY HEY JARVIS"
@@ -477,14 +497,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (!isAuthenticated || !wakeServiceStarted) return
 
         try {
-            val intent = Intent(
+            val serviceIntent = Intent(
                 this,
                 WakeWordService::class.java
             ).apply {
                 action = WakeWordService.ACTION_REARM
             }
 
-            ContextCompat.startForegroundService(this, intent)
+            ContextCompat.startForegroundService(
+                this,
+                serviceIntent
+            )
 
             status.text = "LISTENING LOCALLY • HEY JARVIS"
 
@@ -514,15 +537,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         try {
             speech?.cancel()
             speech?.destroy()
+
             speech = SpeechRecognizer.createSpeechRecognizer(this)
 
             speech?.setRecognitionListener(
                 object : RecognitionListener {
 
                     override fun onReadyForSpeech(params: Bundle?) {
-                        runOnUiThread {
-                            status.text = "LISTENING..."
-                        }
+                        status.text = "LISTENING..."
                     }
 
                     override fun onBeginningOfSpeech() {
@@ -531,6 +553,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
+
                     override fun onEndOfSpeech() {
                         status.text = "PROCESSING VOICE..."
                     }
@@ -566,7 +589,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             )
 
-            val intent = Intent(
+            val recognitionIntent = Intent(
                 RecognizerIntent.ACTION_RECOGNIZE_SPEECH
             ).apply {
                 putExtra(
@@ -591,7 +614,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 )
             }
 
-            speech?.startListening(intent)
+            speech?.startListening(recognitionIntent)
 
         } catch (e: Exception) {
             status.text = "VOICE START ERROR: ${e.message}"
@@ -599,6 +622,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    // PART 2 COMPLETE — CONTINUE PART 3 BELOW
     // GEMINI AI THROUGH CLOUDFLARE WORKER
 
     private fun askJarvis(message: String) {
@@ -611,8 +635,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             var connection: HttpURLConnection? = null
 
             try {
-                val url = URL("$WORKER_URL/api/chat")
-                connection = url.openConnection() as HttpURLConnection
+                connection =
+                    URL("$WORKER_URL/api/chat")
+                        .openConnection() as HttpURLConnection
 
                 connection.requestMethod = "POST"
                 connection.connectTimeout = 20000
@@ -640,4 +665,144 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val responseCode = connection.responseCode
 
                 val stream = if (responseCode in 200..299) {
-                    connection.inputS
+                    connection.inputStream
+                } else {
+                    connection.errorStream
+                }
+
+                val responseText = stream?.bufferedReader()?.use {
+                    it.readText()
+                } ?: "{}"
+
+                val response = JSONObject(responseText)
+
+                if (responseCode !in 200..299) {
+                    throw Exception(
+                        response.optString(
+                            "error",
+                            "Worker request failed"
+                        )
+                    )
+                }
+
+                val reply = response.optString(
+                    "reply",
+                    "Sorry Sir, I could not process that."
+                )
+
+                runOnUiThread {
+                    output.text = reply
+                    status.text = "JARVIS ONLINE"
+                    speak(reply, "JARVIS_REPLY")
+                }
+
+            } catch (e: Exception) {
+                runOnUiThread {
+                    val errorMessage =
+                        "Sorry Sir, connection error. ${e.message ?: ""}"
+
+                    output.text = errorMessage
+                    status.text = "AI CONNECTION ERROR"
+
+                    speak(errorMessage, "JARVIS_REPLY")
+                }
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
+    // TEXT TO SPEECH
+
+    override fun onInit(result: Int) {
+        if (result == TextToSpeech.SUCCESS) {
+            ttsReady = true
+
+            tts?.language = Locale("en", "IN")
+            tts?.setSpeechRate(0.95f)
+
+            tts?.setOnUtteranceProgressListener(
+                object : UtteranceProgressListener() {
+
+                    override fun onStart(utteranceId: String?) {}
+
+                    override fun onDone(utteranceId: String?) {
+                        handler.post {
+                            when (utteranceId) {
+                                "AUTH_SUCCESS" -> startWakeService()
+                                "JARVIS_REPLY" -> finishVoiceCycle()
+                            }
+                        }
+                    }
+
+                    override fun onError(utteranceId: String?) {
+                        handler.post {
+                            when (utteranceId) {
+                                "AUTH_SUCCESS" -> startWakeService()
+                                "JARVIS_REPLY" -> finishVoiceCycle()
+                            }
+                        }
+                    }
+                }
+            )
+
+        } else {
+            ttsReady = false
+        }
+    }
+
+    private fun speak(
+        message: String,
+        utteranceId: String = "JARVIS_REPLY"
+    ) {
+        if (!ttsReady || tts == null) {
+            if (utteranceId == "AUTH_SUCCESS") {
+                startWakeService()
+            } else if (utteranceId == "JARVIS_REPLY") {
+                finishVoiceCycle()
+            }
+            return
+        }
+
+        tts?.speak(
+            message,
+            TextToSpeech.QUEUE_FLUSH,
+            null,
+            utteranceId
+        )
+    }
+
+    // ACTIVITY CLEANUP
+
+    override fun onDestroy() {
+        try {
+            speech?.cancel()
+            speech?.destroy()
+            speech = null
+        } catch (_: Exception) {
+        }
+
+        if (receiverRegistered) {
+            try {
+                unregisterReceiver(wakeReceiver)
+            } catch (_: Exception) {
+            }
+            receiverRegistered = false
+        }
+
+        try {
+            tts?.stop()
+            tts?.shutdown()
+            tts = null
+        } catch (_: Exception) {
+        }
+
+        handler.removeCallbacksAndMessages(null)
+        executor.shutdownNow()
+
+        // Keep foreground wake service running.
+        super.onDestroy()
+    }
+}
+
+// MAINACTIVITY FILE END
