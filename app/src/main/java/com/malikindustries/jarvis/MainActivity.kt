@@ -122,8 +122,18 @@ resetConversationTimer()
             setBackgroundColor(Color.rgb(3, 9, 18))
         }
 
-        val scroll = ScrollView(this)
-        scroll.addView(root)
+        val scroll = ScrollView(this).apply {
+    isFillViewport = true
+    isVerticalScrollBarEnabled = false
+}
+
+scroll.addView(
+    root,
+    ViewGroup.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT
+    )
+)
 
         val brand = makeText("MALIK INDUSTRIES", 18f, Color.CYAN)
         brand.gravity = Gravity.CENTER
