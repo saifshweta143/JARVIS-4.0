@@ -17,59 +17,47 @@ class HologramView @JvmOverloads constructor(
     attrs: android.util.AttributeSet? = null
 ) : View(context, attrs) {
 
-    private val density = resources.displayMetrics.density
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val metalPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-
-    private var rotationX = -0.25f
+    private var rotationX = 0f
     private var rotationY = 0f
     private var zoom = 1f
-
     private var autoRotate = true
+    private var paused = false
+
     private var lastX = 0f
     private var lastY = 0f
-    private var dragging = false
 
-    private val cyan = Color.rgb(0, 235, 255)
-    private val blue = Color.rgb(0, 125, 255)
-    private val white = Color.rgb(210, 250, 255)
+    private val cyan = Color.rgb(0, 238, 255)
+    private val blue = Color.rgb(0, 115, 255)
+    private val darkMetal = Color.rgb(12, 28, 40)
+    private val silver = Color.rgb(125, 170, 190)
 
-    private val scaleDetector =
-        ScaleGestureDetector(
-            context,
-            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                override fun onScale(
-                    detector: ScaleGestureDetector
-                ): Boolean {
-                    zoom = (zoom * detector.scaleFactor)
-                        .coerceIn(0.45f, 3.5f)
-
-                    invalidate()
-                    return true
-                }
+    private val scaleDetector = ScaleGestureDetector(
+        context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                zoom = (zoom * detector.scaleFactor).coerceIn(0.55f, 2.5f)
+                invalidate()
+                return true
             }
-        )
+        }
+    )
 
-    fun setAutoRotate(enabled: Boolean) {
-        autoRotate = enabled
-        invalidate()
-    }
-
-    fun pauseRotation() {
-        autoRotate = false
-        invalidate()
-    }
-
-    fun resumeRotation() {
-        autoRotate = true
-        invalidate()
-    }
-
-    fun resetView() {
-        rotationX = -0.25f
-        rotationY = 0f
-        zoom = 1f
-        invalidate()
+    init {
+        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+        glowPaint.style = Paint.Style.STROKE
+        metalPaint.style = Paint.Style.FILL
+        linePaint.style = Paint.Style.STROKE
+        corePaint.style = Paint.Style.FILL
+        textPaint.color = cyan
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.textSize = 11f
+        textPaint.letterSpacing = 0.18f
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -77,364 +65,291 @@ class HologramView @JvmOverloads constructor(
 
         val cx = width / 2f
         val cy = height / 2f
-
-        val size = min(width, height) * 0.29f * zoom
-
-        if (autoRotate) {
-            rotationY += 0.008f
-
-            if (rotationY > 2f * PI) {
-                rotationY -= (2f * PI).toFloat()
-            }
-
-            postInvalidateOnAnimation()
-        }
-
-        drawOuterHUD(canvas, cx, cy, size)
-        drawEnergyRings(canvas, cx, cy, size)
-        drawReactorCore(canvas, cx, cy, size)
-        drawEnergyParticles(canvas, cx, cy, size)
-        drawLabels(canvas, cx, cy, size)
-    }
-
-    private fun drawOuterHUD(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        size: Float
-    ) {
-        paint.color = cyan
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 1f * density
-        paint.alpha = 90
-
-        val radius = size * 1.65f
+        val size = min(width, height) * 0.23f * zoom
 
         canvas.save()
-        canvas.rotate(
-            Math.toDegrees(rotationY.toDouble()).toFloat(),
-            cx,
-            cy
-        )
+        canvas.translate(cx, cy)
+        canvas.scale(1f, 0.82f)
+        canvas.rotate(rotationY)
 
-        canvas.drawCircle(cx, cy, radius, paint)
-        canvas.drawCircle(cx, cy, radius * 1.08f, paint)
-
-        for (i in 0 until 72) {
-            canvas.save()
-            canvas.rotate(i * 5f, cx, cy)
-
-            val inner = if (i % 6 == 0) {
-                radius * 0.90f
-            } else {
-                radius * 0.96f
-            }
-
-            paint.alpha = if (i % 6 == 0) 220 else 85
-            paint.strokeWidth =
-                if (i % 6 == 0) 2f * density else 1f * density
-
-            canvas.drawLine(
-                cx,
-                cy - inner,
-                cx,
-                cy - radius * 1.04f,
-                paint
-            )
-
-            canvas.restore()
-        }
+        drawOuterHousing(canvas, size)
+        drawMechanicalLayers(canvas, size)
+        drawEnergyCore(canvas, size)
+        drawEnergyBlades(canvas, size)
 
         canvas.restore()
 
-        paint.alpha = 120
-        canvas.drawCircle(cx, cy, size * 1.78f, paint)
+        drawLabels(canvas, cx, cy, size)
+
+        if (autoRotate && !paused) {
+            rotationY += 0.35f
+            postInvalidateDelayed(16)
+        }
     }
+    private fun drawOuterHousing(canvas: Canvas, s: Float) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    private fun drawEnergyRings(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        size: Float
-    ) {
-        val rotation = Math.toDegrees(
-            rotationY.toDouble()
-        ).toFloat()
+        p.color = Color.rgb(5, 15, 25)
+        p.style = Paint.Style.FILL
+        canvas.drawCircle(0f, 0f, s * 2.05f, p)
 
-        val ringSizes = floatArrayOf(
-            1.40f,
-            1.22f,
-            1.05f,
-            0.91f
-        )
+        p.color = silver
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = s * 0.13f
+        canvas.drawCircle(0f, 0f, s * 1.95f, p)
 
-        for (i in ringSizes.indices) {
-            canvas.save()
+        p.color = darkMetal
+        p.strokeWidth = s * 0.09f
+        canvas.drawCircle(0f, 0f, s * 1.78f, p)
 
-            canvas.rotate(
-                rotation * if (i % 2 == 0) 1f else -1f,
-                cx,
-                cy
-            )
+        p.color = cyan
+        p.strokeWidth = s * 0.025f
+        p.setShadowLayer(18f, 0f, 0f, cyan)
+        canvas.drawCircle(0f, 0f, s * 1.84f, p)
+        p.clearShadowLayer()
 
-            paint.style = Paint.Style.STROKE
-            paint.color = if (i % 2 == 0) cyan else blue
-            paint.strokeWidth = (2f - i * 0.25f) * density
-            paint.alpha = 190
+        for (i in 0 until 24) {
+            val a = Math.toRadians(i * 15.0)
+            val r1 = s * 1.83f
+            val r2 = s * 2.02f
 
-            val r = size * ringSizes[i]
+            val x1 = cos(a).toFloat() * r1
+            val y1 = sin(a).toFloat() * r1
+            val x2 = cos(a).toFloat() * r2
+            val y2 = sin(a).toFloat() * r2
 
-            canvas.drawOval(
-                cx - r,
-                cy - r * 0.72f,
-                cx + r,
-                cy + r * 0.72f,
-                paint
-            )
+            p.color = if (i % 3 == 0) cyan else silver
+            p.strokeWidth = if (i % 3 == 0) 4f else 2f
+            canvas.drawLine(x1, y1, x2, y2, p)
+        }
 
-            paint.alpha = 255
-            paint.strokeWidth = 2f * density
+        for (i in 0 until 8) {
+            val a = Math.toRadians(i * 45.0)
+            val x = cos(a).toFloat() * s * 1.95f
+            val y = sin(a).toFloat() * s * 1.95f
 
-            val rect = RectF(
-                cx - r,
-                cy - r * 0.72f,
-                cx + r,
-                cy + r * 0.72f
-            )
+            p.color = Color.rgb(190, 220, 235)
+            p.style = Paint.Style.FILL
+            canvas.drawCircle(x, y, s * 0.065f, p)
 
-            canvas.drawArc(
-                rect,
-                20f,
-                65f,
-                false,
-                paint
-            )
-
-            canvas.drawArc(
-                rect,
-                200f,
-                65f,
-                false,
-                paint
-            )
-
-            canvas.restore()
+            p.color = blue
+            canvas.drawCircle(x, y, s * 0.027f, p)
         }
     }
 
-    private fun drawReactorCore(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        size: Float
-    ) {
-        val core = size * 0.48f
+    private fun drawMechanicalLayers(canvas: Canvas, s: Float) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.style = Paint.Style.STROKE
 
-        paint.style = Paint.Style.FILL
-        paint.color = blue
-        paint.alpha = 35
-        canvas.drawCircle(cx, cy, core * 1.35f, paint)
+        val radii = floatArrayOf(1.58f, 1.43f, 1.28f, 1.12f)
 
-        paint.color = cyan
-        paint.alpha = 55
-        canvas.drawCircle(cx, cy, core * 1.12f, paint)
+        radii.forEachIndexed { index, radius ->
+            p.color = if (index % 2 == 0) cyan else silver
+            p.strokeWidth = if (index == 0) s * 0.065f else s * 0.035f
+            p.setShadowLayer(8f, 0f, 0f, blue)
 
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 4f * density
-        paint.color = cyan
-        paint.alpha = 255
+            canvas.drawCircle(0f, 0f, s * radius, p)
+            p.clearShadowLayer()
+        }
 
-        canvas.drawCircle(cx, cy, core, paint)
+        for (i in 0 until 12) {
+            val angle = Math.toRadians(i * 30.0)
+            val r1 = s * 1.12f
+            val r2 = s * 1.55f
 
-        paint.strokeWidth = 2f * density
-        paint.color = white
-        canvas.drawCircle(cx, cy, core * 0.78f, paint)
+            p.color = if (i % 2 == 0) cyan else silver
+            p.strokeWidth = s * 0.035f
 
-        paint.color = blue
-        paint.strokeWidth = 3f * density
-        canvas.drawCircle(cx, cy, core * 0.62f, paint)
+            canvas.drawLine(
+                cos(angle).toFloat() * r1,
+                sin(angle).toFloat() * r1,
+                cos(angle).toFloat() * r2,
+                sin(angle).toFloat() * r2,
+                p
+            )
+        }
 
-        drawInnerReactor(canvas, cx, cy, core)
+        drawHexagon(canvas, s * 1.05f, darkMetal, cyan, s * 0.045f)
+        drawHexagon(canvas, s * 0.82f, Color.rgb(5, 35, 55), blue, s * 0.04f)
     }
 
-    private fun drawInnerReactor(
+    private fun drawHexagon(
         canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        core: Float
+        radius: Float,
+        fill: Int,
+        border: Int,
+        stroke: Float
     ) {
-        canvas.save()
-
-        canvas.rotate(
-            Math.toDegrees(rotationY.toDouble()).toFloat() * -2f,
-            cx,
-            cy
-        )
-
-        paint.style = Paint.Style.STROKE
-        paint.color = cyan
-        paint.strokeWidth = 3f * density
-        paint.alpha = 255
-
         val path = Path()
 
-        for (i in 0 until 6) {
-            val angle = Math.toRadians(
-                (i * 60 - 30).toDouble()
-            )
-
-            val x = cx + cos(angle).toFloat() * core * 0.52f
-            val y = cy + sin(angle).toFloat() * core * 0.52f
+        for (i in 0..5) {
+            val angle = Math.toRadians((i * 60 - 30).toDouble())
+            val x = cos(angle).toFloat() * radius
+            val y = sin(angle).toFloat() * radius
 
             if (i == 0) path.moveTo(x, y)
             else path.lineTo(x, y)
         }
 
         path.close()
-        canvas.drawPath(path, paint)
 
-        paint.style = Paint.Style.FILL
-        paint.color = cyan
-        paint.alpha = 85
-        canvas.drawCircle(cx, cy, core * 0.36f, paint)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = fill
+        p.style = Paint.Style.FILL
+        canvas.drawPath(path, p)
 
-        paint.style = Paint.Style.STROKE
-        paint.color = white
-        paint.strokeWidth = 2f * density
-        paint.alpha = 255
-        canvas.drawCircle(cx, cy, core * 0.28f, paint)
+        p.color = border
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = stroke
+        p.setShadowLayer(12f, 0f, 0f, border)
+        canvas.drawPath(path, p)
+        p.clearShadowLayer()
+    }
+    private fun drawEnergyCore(canvas: Canvas, s: Float) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
-        paint.style = Paint.Style.FILL
-        paint.color = white
-        canvas.drawCircle(cx, cy, core * 0.10f, paint)
+        p.color = Color.rgb(0, 30, 55)
+        p.setShadowLayer(35f, 0f, 0f, cyan)
+        canvas.drawCircle(0f, 0f, s * 0.72f, p)
+        p.clearShadowLayer()
 
-        canvas.restore()
+        p.color = blue
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = s * 0.08f
+        canvas.drawCircle(0f, 0f, s * 0.62f, p)
+
+        p.color = cyan
+        p.strokeWidth = s * 0.035f
+        canvas.drawCircle(0f, 0f, s * 0.49f, p)
+
+        p.color = Color.rgb(0, 110, 160)
+        p.style = Paint.Style.FILL
+        canvas.drawCircle(0f, 0f, s * 0.38f, p)
+
+        p.color = Color.rgb(125, 250, 255)
+        p.setShadowLayer(30f, 0f, 0f, cyan)
+        canvas.drawCircle(0f, 0f, s * 0.23f, p)
+        p.clearShadowLayer()
+
+        p.color = Color.WHITE
+        canvas.drawCircle(0f, 0f, s * 0.09f, p)
     }
 
-    private fun drawEnergyParticles(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        size: Float
-    ) {
-        canvas.save()
+    private fun drawEnergyBlades(canvas: Canvas, s: Float) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
 
-        canvas.rotate(
-            Math.toDegrees(rotationY.toDouble()).toFloat(),
-            cx,
-            cy
-        )
+        for (i in 0 until 6) {
+            val angle = Math.toRadians(i * 60.0 + rotationY * 2)
+            val r1 = s * 0.78f
+            val r2 = s * 1.02f
 
-        paint.style = Paint.Style.FILL
-        paint.color = cyan
-        paint.alpha = 220
+            p.color = cyan
+            p.strokeWidth = s * 0.085f
+            p.setShadowLayer(15f, 0f, 0f, blue)
 
-        for (i in 0 until 12) {
-            val angle = Math.toRadians((i * 30).toDouble())
-
-            val x = cx + cos(angle).toFloat() * size * 1.55f
-            val y = cy + sin(angle).toFloat() * size * 1.55f
-
-            canvas.drawCircle(
-                x,
-                y,
-                2.5f * density,
-                paint
+            canvas.drawLine(
+                cos(angle).toFloat() * r1,
+                sin(angle).toFloat() * r1,
+                cos(angle).toFloat() * r2,
+                sin(angle).toFloat() * r2,
+                p
             )
+            p.clearShadowLayer()
         }
-
-        canvas.restore()
     }
 
     private fun drawLabels(
         canvas: Canvas,
         cx: Float,
         cy: Float,
-        size: Float
+        s: Float
     ) {
-        paint.style = Paint.Style.FILL
-        paint.color = cyan
-        paint.alpha = 230
-        paint.textAlign = Paint.Align.CENTER
-        paint.textSize = 12f * density
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = cyan
+        p.textAlign = Paint.Align.CENTER
+        p.textSize = 12f
+        p.letterSpacing = 0.15f
 
         canvas.drawText(
             "MALIK INDUSTRIES",
             cx,
-            cy - size * 1.85f,
-            paint
+            (cy - s * 2.15f).coerceAtLeast(16f),
+            p
         )
 
-        paint.textSize = 10f * density
-        paint.alpha = 200
+        p.textSize = 9f
+        p.color = Color.rgb(100, 190, 210)
 
         canvas.drawText(
             "ARC REACTOR SYSTEM",
             cx,
-            cy + size * 1.95f,
-            paint
+            (cy + s * 2.15f).coerceAtMost(height - 8f),
+            p
         )
+    }
 
-        paint.textSize = 9f * density
-        paint.alpha = 150
+    fun setAutoRotate(enabled: Boolean) {
+        autoRotate = enabled
+        paused = false
+        invalidate()
+    }
 
-        canvas.drawText(
-            "360° HOLOGRAPHIC INTERFACE",
-            cx,
-            cy + size * 2.15f,
-            paint
-        )
+    fun pauseRotation() {
+        paused = true
+        invalidate()
+    }
+
+    fun resumeRotation() {
+        paused = false
+        autoRotate = true
+        invalidate()
+    }
+
+    fun resetView() {
+        rotationX = 0f
+        rotationY = 0f
+        zoom = 1f
+        paused = false
+        invalidate()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         scaleDetector.onTouchEvent(event)
 
         when (event.actionMasked) {
-
             MotionEvent.ACTION_DOWN -> {
                 lastX = event.x
                 lastY = event.y
-                dragging = true
-                return true
-            }
-
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                dragging = false
                 return true
             }
 
             MotionEvent.ACTION_MOVE -> {
-                if (dragging && event.pointerCount == 1) {
-                    val dx = event.x - lastX
-                    val dy = event.y - lastY
-
-                    rotationY += dx * 0.008f
-
-                    rotationX = (
-                        rotationX + dy * 0.008f
-                    ).coerceIn(-1.5f, 1.5f)
-
+                if (!scaleDetector.isInProgress && event.pointerCount == 1) {
+                    rotationY += (event.x - lastX) * 0.7f
+                    rotationX += (event.y - lastY) * 0.7f
                     lastX = event.x
                     lastY = event.y
-
                     invalidate()
                 }
-
-                return true
-            }
-
-            MotionEvent.ACTION_POINTER_UP -> {
-                dragging = false
                 return true
             }
 
             MotionEvent.ACTION_UP,
             MotionEvent.ACTION_CANCEL -> {
-                dragging = false
+                performClick()
                 return true
             }
         }
 
         return true
     }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
 }
+
+
