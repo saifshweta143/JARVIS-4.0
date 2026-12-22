@@ -16,33 +16,31 @@ class ReactorTestActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        setContentView(
-            ComposeView(this).apply {
-                setContent {
+        val composeView = ComposeView(this)
 
-                    val engine = rememberEngine()
-                    val modelLoader = rememberModelLoader(engine)
+        composeView.setContent {
+            val engine = rememberEngine()
+            val modelLoader = rememberModelLoader(engine)
 
-                    val reactor = rememberModelInstance(
-                        modelLoader,
-                        "models/source_arc reactor assembled-compressed.glb"
+            SceneView(
+                modifier = Modifier.fillMaxSize(),
+                engine = engine,
+                modelLoader = modelLoader
+            ) {
+                val reactor = rememberModelInstance(
+                    modelLoader,
+                    "models/source_arc reactor assembled-compressed.glb"
+                )
+
+                reactor?.let {
+                    ModelNode(
+                        modelInstance = it,
+                        scaleToUnits = 1.0f
                     )
-
-                    SceneView(
-                        modifier = Modifier.fillMaxSize(),
-                        engine = engine,
-                        modelLoader = modelLoader
-                    ) {
-                        reactor?.let {
-                            ModelNode(
-                                modelInstance = it,
-                                scaleToUnits = 1.0f
-                            )
-                        }
-                    }
                 }
             }
-        )
+        }
+
+        setContentView(composeView)
     }
 }
-
