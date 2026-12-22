@@ -1,1 +1,288 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#020b12">
+<title>MALIK INDUSTRIES | JARVIS 4.0</title>
+
+<style>
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  background: #02080e;
+  color: #00eaff;
+  font-family: Arial, sans-serif;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+.dashboard {
+  width: 100%;
+  min-height: 100vh;
+  padding: 18px;
+  background:
+    radial-gradient(ellipse at center, #073044 0%, #02080e 65%);
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #00bcd455;
+  padding-bottom: 15px;
+}
+
+.brand {
+  font-size: 13px;
+  letter-spacing: 4px;
+  color: #7df6ff;
+}
+
+.version {
+  font-size: 10px;
+  color: #00eaff;
+}
+
+.status {
+  text-align: center;
+  margin-top: 24px;
+  font-size: 12px;
+  letter-spacing: 4px;
+  color: #00eaff;
+}
+
+.reactor-area {
+  height: 330px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  position: relative;
+}
+
+.reactor {
+  width: 190px;
+  height: 190px;
+  border: 2px solid #00eaff;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    0 0 20px #00d9ff,
+    inset 0 0 30px #007dff66;
+  animation: pulse 3s infinite;
+  position: relative;
+}
+
+.reactor::before,
+.reactor::after {
+  content: "";
+  position: absolute;
+  border: 2px solid #00aaff;
+  border-radius: 50%;
+}
+
+.reactor::before {
+  width: 145px;
+  height: 145px;
+}
+
+.reactor::after {
+  width: 95px;
+  height: 95px;
+  border-color: #7dfaff;
+}
+
+.core {
+  width: 42px;
+  height: 42px;
+  background: #bafaff;
+  transform: rotate(45deg);
+  box-shadow: 0 0 35px #00eaff;
+}
+
+@keyframes pulse {
+  50% {
+    transform: scale(1.06);
+    box-shadow: 0 0 45px #00eaff;
+  }
+}
+
+.heading {
+  text-align: center;
+  font-size: 19px;
+  letter-spacing: 5px;
+  margin-bottom: 8px;
+}
+
+.subtitle {
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: 3px;
+  color: #65bccc;
+}
+</style>
+</head>
+
+<body>
+<div class="dashboard">
+
+<header>
+  <div class="brand">MALIK INDUSTRIES</div>
+  <div class="version">J.A.R.V.I.S. 4.0</div>
+</header>
+
+<div class="status" id="status">
+  SYSTEM ONLINE
+</div>
+
+<div class="reactor-area">
+  <div class="reactor">
+    <div class="core"></div>
+  </div>
+</div>
+
+<div class="heading">J.A.R.V.I.S.</div>
+  
+<div style="margin-top:35px">
+  <div class="subtitle">SYSTEM CONTROLS</div>
+
+  <div style="display:flex;justify-content:center;gap:12px;margin-top:20px;flex-wrap:wrap">
+    <button onclick="changeStatus('JARVIS STANDBY')">STANDBY</button>
+    <button onclick="changeStatus('SYSTEM ACTIVE')">ACTIVATE</button>
+    <button onclick="changeStatus('SYSTEM PAUSED')">PAUSE</button>
+  </div>
+</div>
+
+<div style="margin-top:35px">
+  <div class="subtitle">DEVICE ECOSYSTEM</div>
+
+  <div class="devices">
+    <div class="device">ANDROID HUB</div>
+    <div class="device">GALAXY WATCH</div>
+    <div class="device">HYUNDAI VERNA</div>
+    <div class="device">YAMAHA MT-15</div>
+  </div>
+
+  <p class="notice">
+    PREVIEW MODE — DEVICES ARE NOT CONNECTED
+  </p>
+</div>
+
+<style>
+button {
+  background: transparent;
+  color: #00eaff;
+  border: 1px solid #00cfff;
+  padding: 12px 18px;
+  border-radius: 5px;
+  letter-spacing: 2px;
+  font-size: 10px;
+}
+
+button:active {
+  background: #00cfff33;
+}
+
+.devices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.device {
+  border: 1px solid #00cfff66;
+  background: #06202b99;
+  padding: 22px 8px;
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 1px;
+  box-shadow: inset 0 0 15px #00bfff22;
+}
+
+.notice {
+  text-align: center;
+  color: #ffbd55;
+  font-size: 9px;
+  margin-top: 16px;
+}
+</style>
+
+<script>
+function changeStatus(message) {
+  document.getElementById("status").innerText = message;
+}
+</script>
+
+<div class="subtitle">PERSONAL AI ASSISTANT</div>
+</div>
+  
+<style>
+@media (min-width: 700px) {
+  .dashboard {
+    max-width: 900px;
+    margin: auto;
+    border-left: 1px solid #00bcd433;
+    border-right: 1px solid #00bcd433;
+  }
+
+  .reactor-area {
+    height: 390px;
+  }
+}
+
+.device {
+  transition: 0.3s ease;
+  cursor: pointer;
+}
+
+.device:hover {
+  transform: translateY(-5px);
+  border-color: #00eaff;
+  box-shadow: 0 0 20px #00cfff55;
+}
+
+.reactor {
+  cursor: pointer;
+}
+
+.footer {
+  margin-top: 40px;
+  padding: 20px 0;
+  text-align: center;
+  border-top: 1px solid #00bcd433;
+  font-size: 9px;
+  letter-spacing: 3px;
+  color: #438b9b;
+}
+</style>
+
+<script>
+document.querySelectorAll(".device").forEach(device => {
+  device.addEventListener("click", () => {
+    document.querySelectorAll(".device").forEach(item => {
+      item.style.background = "#06202b99";
+    });
+
+    device.style.background = "#006b8580";
+    changeStatus(device.innerText + " — DEMO SELECTED");
+  });
+});
+</script>
+
+<div class="footer">
+  MALIK INDUSTRIES © 2026
+  <br><br>
+  JARVIS 4.0 — ONLINE PREVIEW
+</div>
+</body>
+</html>
+
+
