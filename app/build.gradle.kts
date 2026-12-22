@@ -34,7 +34,11 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
 
-    implementation("com.alphacephei:vosk-android:0.3.47")
+    implementation(platform("androidx.compose:compose-bom:2025.10.00"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.runtime:runtime")
 
+    implementation("com.alphacephei:vosk-android:0.3.47")
     implementation("io.github.sceneview:sceneview:4.18.0")
 }
