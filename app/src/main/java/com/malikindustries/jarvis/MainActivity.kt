@@ -60,6 +60,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var isAuthenticated = false
     private var wakeServiceStarted = false
     private var voiceWakeCycle = false
+    private var conversationActive = false
+
+private val conversationTimeout = Runnable {
+    conversationActive = false
+
+    speech?.cancel()
+    status.text = "HEY JARVIS ACTIVE"
+
+    rearmWakeService()
+}
+
+private fun resetConversationTimer() {
+    handler.removeCallbacks(conversationTimeout)
+
+    handler.postDelayed(
+        conversationTimeout,
+        5 * 60 * 1000L
+    )
+}
 
     private var ownerCodeValue = ""
 
@@ -72,6 +91,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (!isAuthenticated) return
 
                 voiceWakeCycle = true
+                conversationActive = true
+resetConversationTimer()
                 status.text = "JARVIS ACTIVATED"
 
                 handler.postDelayed({
@@ -130,7 +151,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER
         }
 
-        val pauseButton = makeButton("PAUSE / RESUME")
+        val pauseButton = makeButton("PAUSE")
         pauseButton.setOnClickListener {
             hologram.setAutoRotate(false)
             status.text = "HOLOGRAM PAUSED"
@@ -503,8 +524,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
 
                     override fun onError(error: Int) {
-                        status.text = "VOICE INPUT ERROR: $error"
-                        finishVoiceCycle()
+    if (conversationActive) {
+        status.text = "LISTENING AGAIN..."
+
+        handler.postDelayed({
+            if (conversationActive) {
+                startListening()
+            }
+        }, 1000)
+    } else {
+        status.text = "VOICE INPUT ERROR: $error"
+        finishVoiceCycle()
+    }
                     }
 
                     override fun onResults(results: Bundle?) {
@@ -678,7 +709,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         runOnUiThread {
                             when (utteranceId) {
                                 "AUTH_SUCCESS" -> startWakeService()
-                                "JARVIS_REPLY" -> finishVoiceCycle()
+                                "JARVIS_REPLY" -> {
+    if (conversationActive) {
+        resetConversationTimer()
+
+        handler.postDelayed({
+            if (conversationActive) {
+                startListening()
+            }
+        }, 500)
+    } else {
+        finishVoiceCycle()
+    }
+                                }
                             }
                         }
                     }
