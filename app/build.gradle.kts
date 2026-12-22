@@ -1,6 +1,8 @@
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
@@ -15,17 +17,24 @@ android {
         versionName = "4.0"
     }
 
+    buildFeatures {
+        compose = true
+    }
+
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 
     kotlinOptions {
-        jvmTarget = "17"
+        jvmTarget = "21"
     }
 }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
-              implementation("com.alphacephei:vosk-android:0.3.47")
+
+    implementation("com.alphacephei:vosk-android:0.3.47")
+
+    implementation("io.github.sceneview:sceneview:4.18.0")
 }
