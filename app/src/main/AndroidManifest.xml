@@ -22,21 +22,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        
-<activity
-    android:name=".ReactorTestActivity"
-    android:exported="true"
-    android:label="JARVIS Reactor Test">
-    <intent-filter>
-        <action android:name="android.intent.action.MAIN" />
-        <category android:name="android.intent.category.LAUNCHER" />
-    </intent-filter>
-</activity>
-        
 
         <activity
             android:name=".ReactorTestActivity"
-            android:exported="false" />
+            android:exported="true"
+            android:label="JARVIS Reactor Test">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name=".WakeWordService"
