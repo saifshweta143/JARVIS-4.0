@@ -4,22 +4,39 @@ package com.malikindustries.jarvis
 import android.app.Activity
 import android.os.Bundle
 import android.graphics.Color
-import android.widget.TextView
 import android.view.Gravity
+import android.widget.TextView
+import android.widget.ScrollView
+import android.util.Log
 
 class ReactorTestActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val screen = TextView(this).apply {
-            text = "JARVIS REACTOR TEST\n\nActivity ONLINE"
-            textSize = 24f
+        val output = TextView(this).apply {
+            text = "JARVIS REACTOR DIAGNOSTICS\n\nStarting..."
+            textSize = 16f
             setTextColor(Color.CYAN)
-            gravity = Gravity.CENTER
+            setPadding(25, 40, 25, 40)
+            gravity = Gravity.TOP
             setBackgroundColor(Color.BLACK)
         }
 
-        setContentView(screen)
+        val scroll = ScrollView(this)
+        scroll.addView(output)
+        setContentView(scroll)
+
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            val report = Log.getStackTraceString(error)
+
+            runOnUiThread {
+                output.text = "REACTOR CRASH REPORT\n\n$report"
+            }
+
+            Log.e("JARVIS_REACTOR", report)
+        }
+
+        output.text = "JARVIS REACTOR DIAGNOSTICS\n\nActivity started successfully.\n"
     }
 }
