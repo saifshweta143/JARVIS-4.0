@@ -3,25 +3,23 @@ package com.malikindustries.jarvis
 
 import android.app.Activity
 import android.os.Bundle
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ComposeView
-import io.github.sceneview.SceneView
+import android.graphics.Color
+import android.widget.TextView
+import android.view.Gravity
 
 class ReactorTestActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val composeView = ComposeView(this)
-
-        composeView.setContent {
-            SceneView(
-                modifier = Modifier.fillMaxSize()
-            ) {
-            }
+        val screen = TextView(this).apply {
+            text = "JARVIS REACTOR TEST\n\nActivity ONLINE"
+            textSize = 24f
+            setTextColor(Color.CYAN)
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.BLACK)
         }
 
-        setContentView(composeView)
+        setContentView(screen)
     }
 }
